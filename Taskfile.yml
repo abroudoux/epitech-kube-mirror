@@ -1,0 +1,29 @@
+version: '3'
+
+vars:
+  AWS_PROFILE: '{{.AWS_PROFILE | default "kubequest"}}'
+  AWS_REGION: '{{.AWS_REGION | default "eu-north-1"}}'
+  NODE: '{{.NODE | default "kube-1"}}'
+
+tasks:
+  login:
+    desc: Renouvelle la session AWS IAM Identity Center
+    cmds:
+      - aws sso login --profile "{{.AWS_PROFILE}}"
+
+  connect:
+    desc: Ouvre une session SSM sur un nœud Kubernetes
+    vars:
+      INSTANCE_ID:
+        sh: |
+          case "{{.NODE}}" in
+            kube-1) echo i-020d7cbfd7d0c1232 ;;
+            kube-2) echo i-0f4d53ef42139ad6a ;;
+            kube-3) echo i-0ffe3e1672f7a85f5 ;;
+            *)
+              echo "NODE doit être kube-1, kube-2 ou kube-3" >&2
+              exit 1
+              ;;
+          esac
+    cmds:
+      - aws ssm start-session --profile "{{.AWS_PROFILE}}" --region "{{.AWS_REGION}}" --target "{{.INSTANCE_ID}}"
