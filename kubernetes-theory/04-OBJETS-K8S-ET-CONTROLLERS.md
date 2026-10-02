@@ -368,6 +368,65 @@ spec:
 
 ---
 
+## 6. FAQ: Questions Courantes sur les Objets K8s
+
+### apiVersion c'est Quoi Exactement ?
+
+**apiVersion** = La **version de l'API Kubernetes** que l'objet respecte.
+
+Kubernetes **expose tout via une API REST** :
+- Créer un Pod → `POST /api/v1/pods`
+- Lire un Deployment → `GET /apis/apps/v1/deployments`
+- Modifier un Service → `PUT /api/v1/services`
+
+**Exemples** : `v1`, `apps/v1`, `batch/v1`, `rbac.authorization.k8s.io/v1`
+
+**Règle** : Toujours utiliser les versions **STABLES** (`v1`, `apps/v1`), pas `v1alpha1` ou `v1beta1`.
+
+### Qu'est-ce que les Namespaces ?
+
+**Namespace** = **Isolement logique** au sein d'un cluster.
+
+Vous pouvez créer 2 Pods avec le même nom dans des namespaces différents (pas de conflit).
+
+**Namespaces par défaut** : `default`, `kube-system`, `kube-public`, `kube-node-lease`
+
+### ConfigMaps vs Secrets ?
+
+| Aspect | ConfigMap | Secret |
+|--------|-----------|--------|
+| **But** | Config non-sensible | Données sensibles |
+| **Exemple** | Urls, variables | Mots de passe, tokens |
+| **Encodage** | Clair | Base64 (⚠️ pas chiffré!) |
+
+### ReplicaSet : C'est Quoi ?
+
+**ReplicaSet** = "Je veux N copies de ce template qui tournent toujours"
+
+- Si un Pod tombe → réplicaset en crée un nouveau
+- Différent du Deployment : ReplicaSet ne gère PAS les rolling updates
+
+### 1 Replica = 3 Pods ?
+
+**NON !** `replicas: 3` = **3 Pods**, pas 9.
+
+### Services vs Deployments ?
+
+| Aspect | Deployment | Service |
+|--------|-----------|---------|
+| **Rôle** | Crée/gère Pods | Expose les Pods |
+| **Crée** | Pods (3 replicas = 3 Pods) | Aucun Pod, juste routage |
+
+**Deployment** crée les Pods. **Service** les expose via une IP stable.
+
+### StatefulSet vs DaemonSet ?
+
+**StatefulSet** : Pods ordonnées/nommées avec identité stable (postgres-0, postgres-1)
+
+**DaemonSet** : 1 Pod sur **chaque** nœud (monitoring, logging)
+
+---
+
 ## 7. Résumé
 
 ### Objets Kubernetes

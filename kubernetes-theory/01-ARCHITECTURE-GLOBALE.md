@@ -184,9 +184,88 @@ En production, on ne met **pas un seul control plane node**.
 
 ---
 
+## FAQ
+
+### Puis-je avoir seulement 1 Master Node ?
+
+**Oui.** Même avec un seul control plane node, vous pouvez avoir plusieurs worker nodes.
+
+**Configuration Minimale** :
+```
+┌─────────────────┐
+│   Master Node   │  (kubelet, API Server, etcd, Scheduler, Controllers)
+│  (1 node)       │
+└────────┬────────┘
+         │
+    ┌────┴─────┐
+    ▼          ▼
+┌──────┐    ┌──────┐
+│ W1   │    │ W2   │  (worker nodes - exécutent les Pods)
+└──────┘    └──────┘
+```
+
+**Pour Votre Projet** (3 VMs AWS) :
+- 1 Master (Control Plane) : kube-1
+- 2 Workers : kube-2, kube-3
+
+**⚠️ Limitations** :
+- Si le master crash → tout le cluster est hors service
+- Les worker nodes continuent à exécuter les Pods
+- Mais vous ne pouvez pas créer/modifier/supprimer des objets
+
+**En Production** : 3+ master nodes avec HA (etcd repliqué avec Raft)
+
+---
+
+### Quels sont les différents états des Nœuds ?
+
+Les nœuds Kubernetes ont plusieurs **conditions d'état**.
+
+**Les Conditions Principales** :
+
+| Condition | Meaning | Valeur |
+|-----------|---------|--------|
+| **Ready** | Le nœud est sain et peut recevoir des Pods | True/False |
+| **MemoryPressure** | Mémoire insuffisante | True/False |
+| **DiskPressure** | Disque insuffisant | True/False |
+| **PIDPressure** | Trop de processus | True/False |
+| **NetworkUnavailable** | Le réseau est down | True/False |
+
+**Exemple d'État Complet** :
+```yaml
+status:
+  conditions:
+  - lastHeartbeatTime: 2024-10-02T15:30:00Z
+    lastTransitionTime: 2024-10-02T10:00:00Z
+    message: 'kubelet has sufficient memory available'
+    reason: KubeletHasSufficientMemory
+    status: "False"
+    type: MemoryPressure
+  - type: Ready
+    status: "True"
+    reason: KubeletReady
+    message: 'kubelet is posting ready status'
+```
+
+**Quand un Nœud Devient NotReady** :
+```
+T0: Ready = True (normal)
+T1: Worker crash / perd internet
+    └─ Kubelet ne peut plus envoyer de heartbeat
+T2: Après ~40 secondes (timeout par défaut)
+    └─ Node Controller voit : Ready = False
+T3: Après ~5 minutes (eviction timeout)
+    └─ Node Controller supprime les Pods
+    └─ ReplicaSet crée des nouveaux Pods
+```
+
+---
+
 ## Résumé
 - **Master Node = Control Plane Node** : Décision, état, orchestration
 - **Worker Node** : Exécution des Pods
 - **Chaque node a : kubelet + kube-proxy + container runtime**
 - **Control plane a en plus : API Server + etcd + Scheduler + Controllers**
 - **Worker nodes lisent l'API Server, Control Plane la dirige**
+- **1 Master + N Workers est possible** (mais limité en HA)
+- **États des nœuds** : Ready, MemoryPressure, DiskPressure, etc.

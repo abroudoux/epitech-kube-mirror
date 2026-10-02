@@ -312,7 +312,99 @@ Par défaut, etcd stocke une limite de 2GB. Au-delà, il faut faire du **defragm
 
 ---
 
-## 9. Résumé
+## 8. ACID dans Kubernetes
+
+**ACID** = Garanties de **transactions** dans une base de données.
+
+| Lettre | Signification | Exemple |
+|--------|---------------|---------|
+| **A**tomicité | Tout ou rien | Écrire 2 enregistrements : les 2 écrivent ou aucun |
+| **C**ohérence | État valide avant/après | Pas d'état intermédiaire invalide |
+| **I**solement | Transactions indépendantes | Deux transactions ne s'interfèrent pas |
+| **D**urabilité | Persisté sur disque | Une fois committed, survit aux pannes |
+
+**etcd garantit ACID** :
+- ✓ **Atomicité** : Une écriture dans etcd est tout ou rien
+- ✓ **Cohérence** : etcd valide les données
+- ✓ **Isolement** : Raft isole les opérations
+- ✓ **Durabilité** : Les données persistent sur disque (replicaset Raft)
+
+**Exemple ACID dans etcd** :
+```
+Vous écrivez un Pod et un Service en même temps
+Soit :
+  ✓ Les 2 sont dans etcd
+  ✗ Aucun n'est dans etcd
+  
+Jamais : ✓ Pod oui, Service non (état intermédiaire invalide)
+```
+
+---
+
+## 9. Leases (Mécanisme de Location)
+
+**Lease** = Un mécanisme de "location avec expiration"
+
+### Concept
+
+Une lease est une **courte durée de "permission" d'utiliser quelque chose**.
+
+```
+Lease : "Alice peut utiliser la ressource X pour 15 secondes"
+        (après 15 secondes, c'est expiré et quelqu'un d'autre peut l'utiliser)
+```
+
+### Utilisation dans Kubernetes
+
+**Leases pour l'élection de leader** :
+
+```
+Scénario : Vous avez 3 instances d'un contrôleur
+
+1. Instance 1 crée une Lease : "Je suis le leader (leader-lease)"
+   Expiration : 15 secondes
+
+2. Instance 2 et 3 voient la lease
+   └─ "OK, quelqu'un est déjà leader, on attend"
+
+3. Après 10 secondes, Instance 1 renouvelle la lease
+   └─ Expiration : 15 secondes de plus
+
+4. Après 20 secondes total, Instance 1 crash
+   └─ La lease expire (pas renouvelée depuis 15s)
+
+5. Instance 2 dit "La lease est expirée!"
+   └─ Crée une nouvelle lease
+   └─ Instance 2 devient leader
+
+6. Instance 1 revient
+   └─ Voit que Instance 2 a la lease
+   └─ Accepte le rôle de follower
+```
+
+### Objets Lease dans Kubernetes
+
+```yaml
+apiVersion: coordination.k8s.io/v1
+kind: Lease
+metadata:
+  name: my-controller-leader
+  namespace: kube-system
+spec:
+  holderIdentity: instance-1     # Qui a la lease
+  leaseDurationSeconds: 15       # Durée avant expiration
+  renewTime: 2024-10-02T15:30:00Z  # Dernière fois renouvelée
+```
+
+### Où Vous Verrez des Leases
+
+- **controller-manager** : Élection de leader
+- **kubelet** : Rapporter sa santé (heartbeat)
+- **Vos propres contrôleurs** : Si vous les écrivez
+
+---
+
+## 10. Résumé
 
 **etcd = Base de données distribuée avec consensus Raft**
 - Stocke **tout l'état du cluster Kubernetes**
@@ -322,3 +414,5 @@ Par défaut, etcd stocke une limite de 2GB. Au-delà, il faut faire du **defragm
 - Quorum (majorité) doit valider chaque écriture
 - Perte du leader = élection automatique en quelques secondes
 - **Production = 3, 5, ou 7 nœuds etcd minimum**
+- **ACID guaranties** : Atomicité, Cohérence, Isolement, Durabilité
+- **Leases** : Élection de leader, heartbeats, locks distribuées

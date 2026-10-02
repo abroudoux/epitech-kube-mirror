@@ -392,3 +392,92 @@ etcd (écrivent les modifications)
 - Delays typiques : secondes à minutes
 - C'est intentionnel (scalabilité)
 - Les applications doivent être resilient à ce décalage
+
+---
+
+## 8. FAQ: Scheduler et État
+
+### Scheduler Place les Pods, À Quoi Sert kubelet ?
+
+| Composant | Responsabilité |
+|-----------|-----------------|
+| **Scheduler** | Décider **où** mettre un Pod (quel nœud) |
+| **kubelet** | Exécuter le Pod **une fois** qu'il est assigné |
+
+**Flux complet** :
+```
+1. Scheduler observe : "Pod sans nœud!"
+2. Scheduler analyse : "Quel nœud a des ressources?"
+3. Scheduler assigne : "nodeName = worker-1"
+4. kubelet sur worker-1 observe : "J'ai un Pod à lancer!"
+5. kubelet lance le conteneur via container runtime
+6. Résultat : Pod tourne sur worker-1
+```
+
+### Les Controllers Tournent Sur le Master ?
+
+**OUI.** Les controllers tournent sur le **master node (control plane)**.
+
+```
+Master Node (kube-1)
+├─ kube-apiserver
+├─ etcd
+├─ kube-scheduler
+└─ kube-controller-manager
+   ├─ Deployment Controller (à l'intérieur)
+   ├─ ReplicaSet Controller (à l'intérieur)
+   ├─ Pod Controller
+   ├─ Service Controller
+   └─ ... (dizaines d'autres)
+```
+
+Les controllers tournent comme **Pods statiques** gérés par kubelet sur le master.
+
+### Les Pods Sont Créés Puis Assignés à un Worker ?
+
+**OUI.** C'est exactement le flux.
+
+**Timeline complète** :
+```
+T0: Vous créez un Deployment via kubectl
+    └─ API Server enregistre dans etcd
+
+T1: Deployment Controller observe
+    └─ Crée un ReplicaSet
+
+T2: ReplicaSet Controller observe
+    └─ Crée 3 Pods (pas encore assignés)
+    └─ etcd : Pod1, Pod2, Pod3 avec nodeName = null
+
+T3: Scheduler observe
+    └─ Voit les Pods sans nœud
+    ├─ Analyse les nœuds
+    ├─ Assigne chacun à un nœud
+    └─ etcd : Pod1.nodeName = worker-1, Pod2.nodeName = worker-2, etc.
+
+T4: kubelet sur chaque worker observe
+    └─ Voit ses Pods assignés
+    ├─ Lance les conteneurs
+    └─ Rapporte : phase = Running
+
+T5: Tous les Pods tournent
+```
+
+**Important** : Les Pods existent dans etcd **avant** d'être lancés (depuis T2).
+
+---
+
+## 9. Résumé
+
+**État du système** :
+- Distribué partout (etcd, kubelet, controllers, conteneurs réels)
+- etcd = dernière connaissance
+- Délai : quelques secondes (normal et intentionnel)
+
+**Scheduler** :
+- Observe les Pods non-assignés
+- Choisit un nœud basé sur ressources/affinités
+- Écrit la décision dans etcd
+
+**Cascade complète** :
+Deployment → ReplicaSet → Pods (non-assignés) → Scheduler assigne → kubelet lance

@@ -401,17 +401,212 @@ Vous ne pouvez **pas** modifier les admission controllers natifs sans redémarre
 
 ---
 
-## 8. Résumé RBAC & Admission
+## 8. RBAC en Détail : Roles vs RoleBindings vs ClusterRoles
+
+*(Répond complètement à la question "Quelles sont les différences")*
+
+### Matrice Rapide
+
+| Objet | Scope | Rôle |
+|-------|-------|------|
+| **Role** | **Namespace** | Défini les permissions dans un namespace |
+| **RoleBinding** | **Namespace** | Attache un Role à des utilisateurs (dans 1 namespace) |
+| **ClusterRole** | **Cluster** | Défini les permissions sur tout le cluster |
+| **ClusterRoleBinding** | **Cluster** | Attache un ClusterRole à des utilisateurs (sur tout le cluster) |
+
+### Analogie Poste-Emploi
+
+- **Role** = Une "offre d'emploi" pour un poste (Dev Senior, Security Engineer)
+- **RoleBinding** = Vous embauchez Alice au poste (Dev Senior)
+- **ClusterRole** = Une offre d'emploi au niveau entreprise (CEO, CTO)
+- **ClusterRoleBinding** = Alice est CTO (partout dans l'entreprise)
+
+### Exemple Complet
+
+```yaml
+---
+# 1. Role : "développeur Python" dans le namespace 'production'
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: production
+  name: python-dev
+rules:
+- apiGroups: [""]
+  resources: ["pods", "services"]
+  verbs: ["get", "list", "create", "update"]
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs: ["get", "list"]
+
+---
+# 2. RoleBinding : Embauche Alice comme "python-dev"
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: production
+  name: alice-is-dev
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: python-dev
+subjects:
+- kind: User
+  name: alice
+  apiGroup: rbac.authorization.k8s.io
+- kind: Group
+  name: developers
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# 3. ClusterRole : "admin cluster" partout
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cluster-admin
+rules:
+- apiGroups: ["*"]
+  resources: ["*"]
+  verbs: ["*"]
+
+---
+# 4. ClusterRoleBinding : Alice est admin partout
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: alice-cluster-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+- kind: User
+  name: alice
+```
+
+**Permissions d'Alice** :
+```
+namespace: production
+  ✓ get/list/create/update Pods et Services
+  ✓ get/list Deployments
+
+namespace: default
+  ✗ Rien (Role est limité au namespace 'production')
+
+namespace: kube-system
+  ✗ Rien (Role est limité au namespace 'production')
+
+Mais aussi ClusterRoleBinding pour cluster-admin
+  ✓ PARTOUT : peut tout faire
+  
+Résultat final : Alice peut tout faire (cluster-admin prime)
+```
+
+---
+
+## 9. Où Sont Stockés les RoleBindings et ClusterRoleBindings ?
+
+### Réponse Courte
+
+**Dans etcd**, comme tous les objets Kubernetes.
+
+### Chemin dans etcd
+
+```
+/kubernetes.io/rolebindings/default/my-rolebinding
+/kubernetes.io/clusterrolebindings/my-clusterrolebinding
+```
+
+### Quand Ils Sont Lus
+
+Quand vous faites `kubectl apply` :
+
+```
+1. API Server reçoit votre requête
+2. API Server cherche les RoleBindings/ClusterRoleBindings
+   └─ Consulte etcd : "Trouve-moi tous les bindings pour 'alice'"
+   └─ Applique les Roles/ClusterRoles associés
+3. Contrôle RBAC
+4. Accepte ou refuse la requête
+```
+
+---
+
+## 10. Webhooks (Validating & Mutating)
+
+### Qu'est-ce que c'est ?
+
+**Webhook** = Une **URL HTTP** que Kubernetes **appelle** pour vous poser une question.
+
+"Hé, j'ai une requête, c'est OK ?" → "Webhook, dis-moi si c'est bon!"
+
+### Analogie
+
+Vous avez une maison avec un portier.
+
+- **Webhook** = Vous appelez un ami : "Est-ce que je laisse entrer ce livreur ?"
+- Votre ami répond : "Oui, tu peux le laisser entrer" ou "Non, refuse!"
+
+### Où Les Webhooks Sont Utilisés
+
+#### 1. Validating Webhooks (Refusent)
+
+```
+Requête
+  ↓
+API Server appelle : POST https://my-validator/validate
+Body : {Pod spec}
+
+Votre serveur répond :
+{
+  "allowed": true    // Ou false pour refuser
+  "message": "OK"
+}
+
+API Server : Si allowed=false → Refuse la requête
+```
+
+#### 2. Mutating Webhooks (Modifient)
+
+```
+Requête
+  ↓
+API Server appelle : POST https://my-mutator/mutate
+Body : {Pod spec}
+
+Votre serveur répond :
+{
+  "allowed": true,
+  "patch": [
+    {"op": "add", "path": "/spec/labels/injected", "value": "true"}
+  ]
+}
+
+API Server applique le patch, puis continue
+```
+
+### Cas d'Usage Courants
+
+- **Injection de sidecars** (proxy réseau, logging)
+- **Validation personnalisée** (security policies)
+- **Mutation automatique** (labels, annotations)
+- **Intégration avec des systèmes externes** (secrets, config)
+
+---
+
+## 11. Résumé RBAC & Admission
 
 ### RBAC : 4 Concepts
 - **Role/ClusterRole** : Ensemble de permissions
 - **RoleBinding/ClusterRoleBinding** : Attache un rôle à un utilisateur/groupe/SA
 - **ServiceAccount** : Identité pour les Pods
 - **Verbes** : Actions (create, get, list, delete, etc.)
+- **Où stockés** : Dans etcd comme tous les objets K8s
 
 ### Admission Controllers : 2 Types
 - **Validating** : Refuse les requêtes invalides
 - **Mutating** : Modifie les requêtes valides
+- **Webhooks** : Vous pouvez créer les vôtres via ValidatingWebhookConfiguration/MutatingWebhookConfiguration
 
 ### Flux Complet
 ```
@@ -423,4 +618,5 @@ Mutating Webhooks → Built-in Mutating → etcd
 - ✓ Créer des Roles/RoleBindings
 - ✓ Créer des ServiceAccounts et les configurer avec RBAC
 - ✓ Créer des ValidatingAdmissionWebhooks personnalisés
+- ✓ Créer des MutatingAdmissionWebhooks personnalisés
 - ✗ Modifier les admission controllers intégrés (redémarrage API Server nécessaire)
