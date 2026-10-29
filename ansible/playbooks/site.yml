@@ -1,0 +1,23 @@
+# Point d'entrée : cluster complet. À lancer depuis kube-1 (cf. docs/procedures/provisioning.md).
+- name: Préparation commune des nœuds
+  hosts: k8s
+  roles: [common]
+
+- name: Initialisation du control plane
+  hosts: control_plane
+  roles: [control_plane]
+
+- name: Jointure des workers
+  hosts: workers
+  roles: [worker]
+
+- name: CNI
+  hosts: control_plane
+  roles: [cni]
+
+- name: Stockage EFS
+  hosts: k8s
+  roles: [efs]
+  tags: [efs]
+
+- import_playbook: verify.yml

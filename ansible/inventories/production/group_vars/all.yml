@@ -1,0 +1,32 @@
+# --- Connexion (SSH depuis kube-1 vers les workers, IP privées) ---
+# Ansible tourne depuis kube-1 : voir docs/decisions/0001-ansible-depuis-kube-1.md
+ansible_user: ec2-user
+ansible_ssh_private_key_file: ~/.ssh/kube_ed25519
+ansible_ssh_common_args: "-o StrictHostKeyChecking=no"
+
+# --- Kubernetes ---
+k8s_version: "1.31"            # >= 1.30 requis : ValidatingAdmissionPolicy GA
+pod_cidr: "10.244.0.0/16"
+service_cidr: "10.96.0.0/12"
+cluster_name: kube
+
+# IP privée du nœud, utilisée pour tous les liens inter-nœuds (jamais l'IP publique d'un worker)
+node_ip: "{{ ansible_default_ipv4.address }}"
+
+# IP publique stable de kube-1 : entrée externe (DNS sslip.io) + SAN du certificat apiserver
+public_ip: "51.21.34.129"
+public_domain: "{{ public_ip | replace('.', '-') }}.sslip.io"
+
+# Seuls les ports 80/443 sont ouverts sur Internet (security group) : les NodePort de
+# Traefik doivent donc valoir 80 et 443 -> plage NodePort étendue sur l'apiserver.
+# Conséquence : toujours fixer nodePort explicitement (jamais d'allocation automatique).
+node_port_range: "80-32767"
+
+# --- EFS (à renseigner : fourni avec le sujet, non lisible avec le rôle étudiant) ---
+efs_dns: ""                    # ex. fs-0123456789abcdef0.efs.eu-north-1.amazonaws.com
+efs_mount_point: /mnt/efs
+
+# --- OIDC : Dex fédéré à Keycloak (jalon sécurité, flags injectés dans kubeadm init) ---
+oidc_enabled: false
+oidc_issuer_url: "https://dex.{{ public_domain }}"
+oidc_client_id: kubernetes

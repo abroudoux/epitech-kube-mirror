@@ -1,0 +1,34 @@
+- name: Config kubeadm
+  ansible.builtin.template:
+    src: kubeadm-config.yml.j2
+    dest: /etc/kubernetes/kubeadm-config.yml
+    mode: "0644"
+
+- name: kubeadm init (idempotent)
+  ansible.builtin.command: kubeadm init --config /etc/kubernetes/kubeadm-config.yml
+  args:
+    creates: /etc/kubernetes/admin.conf
+
+- name: Dossier kubeconfig utilisateur
+  ansible.builtin.file:
+    path: "/home/{{ ansible_user }}/.kube"
+    state: directory
+    owner: "{{ ansible_user }}"
+    mode: "0755"
+
+- name: Copier admin.conf pour l'utilisateur
+  ansible.builtin.copy:
+    src: /etc/kubernetes/admin.conf
+    dest: "/home/{{ ansible_user }}/.kube/config"
+    remote_src: true
+    owner: "{{ ansible_user }}"
+    mode: "0600"
+
+- name: Générer la commande de join
+  ansible.builtin.command: kubeadm token create --print-join-command
+  register: join_command
+  changed_when: false
+
+- name: Exposer la commande de join aux workers
+  ansible.builtin.set_fact:
+    kubeadm_join_command: "{{ join_command.stdout }}"

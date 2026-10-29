@@ -1,0 +1,4 @@
+- name: kubeadm join (idempotent)
+  ansible.builtin.command: "{{ hostvars['kube-1'].kubeadm_join_command }}"
+  args:
+    creates: /etc/kubernetes/kubelet.conf

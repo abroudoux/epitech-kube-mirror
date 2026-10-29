@@ -1,0 +1,81 @@
+# Cible : Amazon Linux 2023 (dnf)
+- name: Désactiver le swap
+  ansible.builtin.command: swapoff -a
+  when: ansible_swaptotal_mb > 0
+
+- name: Retirer le swap de fstab
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^([^#].*\sswap\s.*)$'
+    replace: '# \1'
+
+- name: Charger les modules noyau
+  community.general.modprobe:
+    name: "{{ item }}"
+    persistent: present
+  loop: [overlay, br_netfilter]
+
+- name: Paramètres sysctl Kubernetes
+  ansible.posix.sysctl:
+    name: "{{ item }}"
+    value: "1"
+    sysctl_file: /etc/sysctl.d/99-kubernetes.conf
+    reload: true
+  loop:
+    - net.bridge.bridge-nf-call-iptables
+    - net.bridge.bridge-nf-call-ip6tables
+    - net.ipv4.ip_forward
+
+- name: Paquets prérequis
+  ansible.builtin.dnf:
+    name: [containerd, iproute-tc, conntrack-tools, socat, nfs-utils, git, iptables-nft]
+    state: present
+
+- name: Dépôt DNF Kubernetes
+  ansible.builtin.copy:
+    dest: /etc/yum.repos.d/kubernetes.repo
+    mode: "0644"
+    content: |
+      [kubernetes]
+      name=Kubernetes
+      baseurl={{ k8s_rpm_repo }}
+      enabled=1
+      gpgcheck=1
+      gpgkey={{ k8s_rpm_repo }}repodata/repomd.xml.key
+      exclude=kubelet kubeadm kubectl cri-tools kubernetes-cni
+
+- name: Installer kubelet, kubeadm, kubectl (versions figées par exclude=)
+  ansible.builtin.dnf:
+    name: [kubelet, kubeadm, kubectl]
+    state: present
+    disable_excludes: kubernetes
+
+- name: Config containerd par défaut
+  ansible.builtin.shell: containerd config default > /etc/containerd/config.toml
+  args:
+    creates: /etc/containerd/config.toml
+
+- name: containerd utilise systemd cgroup
+  ansible.builtin.replace:
+    path: /etc/containerd/config.toml
+    regexp: 'SystemdCgroup = false'
+    replace: 'SystemdCgroup = true'
+  notify: restart containerd
+
+- name: kubelet utilise l'IP privée
+  ansible.builtin.copy:
+    dest: /etc/sysconfig/kubelet
+    content: "KUBELET_EXTRA_ARGS=--node-ip={{ node_ip }}\n"
+    mode: "0644"
+
+- name: Activer containerd au boot
+  ansible.builtin.systemd:
+    name: containerd
+    enabled: true
+    state: started
+
+- name: Activer kubelet au boot
+  ansible.builtin.systemd:
+    name: kubelet
+    enabled: true
+  # kubelet redémarre en boucle tant que le nœud n'a pas rejoint le cluster : normal

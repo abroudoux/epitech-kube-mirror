@@ -27,3 +27,9 @@ tasks:
           esac
     cmds:
       - aws ssm start-session --profile "{{.AWS_PROFILE}}" --region "{{.AWS_REGION}}" --target "{{.INSTANCE_ID}}"
+
+  ansible-check:
+    desc: Vérifie la syntaxe des playbooks (en local)
+    dir: ansible
+    cmds:
+      - ansible-playbook playbooks/site.yml --syntax-check

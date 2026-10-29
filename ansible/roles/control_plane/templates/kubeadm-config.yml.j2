@@ -1,0 +1,35 @@
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: InitConfiguration
+localAPIEndpoint:
+  advertiseAddress: {{ node_ip }}
+nodeRegistration:
+  # kube-1 est control plane ET worker (contrainte du sujet) : pas de taint NoSchedule
+  taints: []
+  kubeletExtraArgs:
+    - name: node-ip
+      value: "{{ node_ip }}"
+---
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: ClusterConfiguration
+clusterName: {{ cluster_name }}
+networking:
+  podSubnet: {{ pod_cidr }}
+  serviceSubnet: {{ service_cidr }}
+apiServer:
+  certSANs:
+    - {{ node_ip }}
+    - {{ public_ip }}
+    - {{ public_domain }}
+  extraArgs:
+    - name: service-node-port-range
+      value: "{{ node_port_range }}"
+{% if oidc_enabled %}
+    - name: oidc-issuer-url
+      value: "{{ oidc_issuer_url }}"
+    - name: oidc-client-id
+      value: "{{ oidc_client_id }}"
+    - name: oidc-username-claim
+      value: email
+    - name: oidc-groups-claim
+      value: groups
+{% endif %}

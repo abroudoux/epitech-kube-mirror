@@ -1,0 +1,19 @@
+# Montage NFS de l'EFS partagé sur chaque nœud (consommé ensuite par le driver CSI / les PV).
+- name: efs_dns doit être renseigné
+  ansible.builtin.assert:
+    that: efs_dns | length > 0
+    fail_msg: "Renseigner efs_dns dans group_vars/all.yml (DNS du système EFS du groupe)."
+
+- name: Point de montage EFS
+  ansible.builtin.file:
+    path: "{{ efs_mount_point }}"
+    state: directory
+    mode: "0755"
+
+- name: Monter l'EFS (persistant dans fstab, tolérant au redémarrage)
+  ansible.posix.mount:
+    src: "{{ efs_dns }}:/"
+    path: "{{ efs_mount_point }}"
+    fstype: nfs4
+    opts: nfsvers=4.1,rsize=1048576,wsize=1048576,hard,timeo=600,retrans=2,noresvport,_netdev
+    state: mounted

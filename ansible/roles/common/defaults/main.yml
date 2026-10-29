@@ -1,0 +1,1 @@
+k8s_rpm_repo: "https://pkgs.k8s.io/core:/stable:/v{{ k8s_version }}/rpm/"
