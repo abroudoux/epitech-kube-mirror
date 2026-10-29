@@ -150,6 +150,381 @@ Kubernetes a plusieurs "API groups" :
 - `"apps"` : Deployments, StatefulSets, DaemonSets
 - `"batch"` : Jobs, CronJobs
 - `"rbac.authorization.k8s.io"` : Roles, RoleBindings
+- etc.
+
+---
+
+## 4. ⚠️ CRITIQUE : Le Pipeline Complet d'une Requête d'Écriture
+
+### Qu'est-ce qui se passe quand vous faites `kubectl apply` ?
+
+Quand vous tapez `kubectl apply -f pod.yaml`, voici **exactement** ce qui se passe dans l'API server, **dans cet ordre** :
+
+```
+1. kubectl envoie : POST /api/v1/namespaces/default/pods
+   avec le JSON du Pod
+           │
+           ▼
+2. ┌─────────────────────────────────────────┐
+   │   AUTHENTICATION (Authentification)     │
+   │  "Êtes-vous vraiment celui-là ?"        │
+   │  Vérifie votre certificat TLS / Token   │
+   └─────────────────────────────────────────┘
+   Si ✗ → Erreur 403 Forbidden
+   Si ✓ → Continue
+           │
+           ▼
+3. ┌─────────────────────────────────────────┐
+   │   AUTHORIZATION (Autorisation = RBAC)   │
+   │  "Avez-vous le droit ?"                 │
+   │  Vérifie les Roles/RoleBindings         │
+   └─────────────────────────────────────────┘
+   Si ✗ → Erreur 403 Forbidden
+   Si ✓ → Continue
+           │
+           ▼
+4. ┌─────────────────────────────────────────┐
+   │  ADMISSION CONTROLLERS (Mutating)       │
+   │  "On modifie la requête si besoin"      │
+   │  Ex: injecter des labels, des volumes   │
+   └─────────────────────────────────────────┘
+   Si refusé → Erreur 400 Bad Request
+   Si modifié → La requête continue modifiée
+           │
+           ▼
+5. ┌─────────────────────────────────────────┐
+   │  VALIDATION (Admission Validating)      │
+   │  "Est-ce que c'est correct ?"           │
+   │  Vérifie les règles métier              │
+   └─────────────────────────────────────────┘
+   Si ✗ → Erreur 400 Bad Request
+   Si ✓ → Continue
+           │
+           ▼
+6. ┌─────────────────────────────────────────┐
+   │  STORAGE (Sauvegarde dans etcd)         │
+   │  Écrit dans etcd (avec Raft consensus)  │
+   └─────────────────────────────────────────┘
+   Si ✗ → Erreur 500 Internal Server Error
+   Si ✓ → Retourne 201 Created
+           │
+           ▼
+7. kubectl reçoit la réponse "OK" ✓
+   
+8. Les contrôleurs voient le changement (via watches)
+   └─ ReplicaSet Controller, Scheduler, etc. réagissent
+```
+
+### Exemple Pratique : Vous Créez un Pod
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: my-pod
+spec:
+  containers:
+  - name: app
+    image: my-app:1.0
+```
+
+**Pas 1 : AUTHENTICATION**
+```
+L'API Server regarde votre certificat TLS / Token
+└─ "Tu es bien alice" ✓
+```
+
+**Étape 2 : AUTHORIZATION (RBAC)**
+```
+L'API Server regarde les Roles d'alice
+└─ "Tu peux créer des Pods dans 'default'" ✓
+└─ (Si tu ne pouvais pas → 403 Forbidden)
+```
+
+**Étape 3 : ADMISSION (Mutating)**
+```
+Des admission controllers peuvent modifier votre Pod :
+└─ Injecter un ServiceAccount
+└─ Ajouter des labels de sécurité
+└─ Injecter des volumes de secret
+```
+
+**Étape 4 : ADMISSION (Validating)**
+```
+Des admission controllers valident :
+└─ "L'image est un FQDN valide ?" → Oui
+└─ "Les resources requests/limits sont correctes ?" → Oui
+└─ "Le Pod ne viole pas les policies de sécurité ?" → Oui
+```
+
+**Étape 5 : STORAGE**
+```
+L'API Server écrit dans etcd
+└─ Raft consensus : OK sur la majorité
+└─ Retourne 201 Created
+```
+
+**Étape 6 : Controllers Réagissent**
+```
+Scheduler voit : "Nouveau Pod sans nœud assigné"
+└─ Assigne le Pod à worker-1
+
+kubelet sur worker-1 voit : "Nouveau Pod pour moi"
+└─ Lance le container
+```
+
+---
+
+## 5. ⚠️ CRITIQUE : kubeconfig et Connexion au Cluster
+
+### Qu'est-ce que kubeconfig ?
+
+**kubeconfig** = Un fichier YAML qui contient les infos pour se connecter à un cluster Kubernetes.
+
+Normalement : `~/.kube/config`
+
+### Structure d'un kubeconfig
+
+```yaml
+apiVersion: v1
+kind: Config
+clusters:
+  - name: my-cluster
+    cluster:
+      server: https://kube-1.epitech:6443    # Adresse de l'API server
+      certificate-authority-data: LS0tLS1CRUdJTi... # Certificat CA
+  - name: prod-cluster
+    cluster:
+      server: https://prod.kube:6443
+      certificate-authority-data: ...
+
+contexts:
+  - name: my-cluster-admin              # Nom du contexte
+    context:
+      cluster: my-cluster               # Quel cluster utiliser
+      user: admin                       # Quel utilisateur utiliser
+      namespace: default                # Namespace par défaut
+
+current-context: my-cluster-admin       # Contexte par défaut
+
+users:
+  - name: admin
+    user:
+      client-certificate-data: LS0tLS... # Votre certificat TLS
+      client-key-data: LS0tLS...        # Votre clé TLS privée
+  - name: service-account
+    user:
+      token: eyJhbGciOiJIUzI1NiIs...    # Token JWT (alternative au certificat)
+```
+
+### Comment kubectl sait à quel cluster parler
+
+```bash
+# kubectl utilise le kubeconfig pour :
+# 1. Lire l'adresse de l'API server
+# 2. Charger votre certificat/token
+# 3. Se connecter avec TLS
+
+kubectl config view                    # Voir votre kubeconfig
+kubectl config current-context         # Voir le contexte actuel
+kubectl config use-context prod        # Changer de cluster/contexte
+```
+
+### Commandes Utiles
+
+```bash
+# Lister les clusters dans kubeconfig
+kubectl config get-clusters
+
+# Lister les contextes
+kubectl config get-contexts
+
+# Voir le contexte courant
+kubectl config current-context
+
+# Changer de contexte
+kubectl config use-context my-cluster-admin
+
+# Voir toute la configuration
+kubectl config view
+
+# Voir le kubeconfig brut
+cat ~/.kube/config
+```
+
+### ⚠️ Protection du kubeconfig
+
+**JAMAIS** committer kubeconfig dans Git !
+
+```bash
+# ❌ FAUX
+git add ~/.kube/config
+git push
+
+# ✓ VRAI
+# Garder kubeconfig en local, bien protégé
+chmod 600 ~/.kube/config
+```
+
+---
+
+## 6. ⚠️ CRITIQUE : API Versioning dans Kubernetes
+
+### Qu'est-ce qu'apiVersion ?
+
+**apiVersion** = La version de l'API Kubernetes utilisée pour cet objet.
+
+### Différences Entre les Versions
+
+```yaml
+# API v1 (ancienne) - Pods, Services, ConfigMaps
+apiVersion: v1
+kind: Pod
+
+# API apps/v1 (moderne) - Deployments, ReplicaSets, StatefulSets
+apiVersion: apps/v1
+kind: Deployment
+
+# API batch/v1 - Jobs, CronJobs
+apiVersion: batch/v1
+kind: Job
+```
+
+### Pourquoi les Versions ?
+
+Kubernetes évolue, et les API changent. Les versions garantissent la **compatibilité vers l'avant**.
+
+**Exemple** : D'anciens Deployments écrit avec `extensions/v1beta1` fonctionnent toujours avec Kubernetes 1.30, même si la version actuelle est `apps/v1`.
+
+### Les API Groups Principaux
+
+| API Group | Version | Objets | Notes |
+|-----------|---------|--------|-------|
+| (vide `""`) | `v1` | Pod, Service, ConfigMap, Secret, Namespace | API coeur, très stable |
+| `apps` | `v1` | Deployment, ReplicaSet, StatefulSet, DaemonSet | Objets de haut niveau |
+| `batch` | `v1` | Job, CronJob | Tâches planifiées |
+| `rbac.authorization.k8s.io` | `v1` | Role, RoleBinding, ClusterRole, ClusterRoleBinding | Sécurité |
+| `networking.k8s.io` | `v1` | NetworkPolicy, Ingress | Réseau |
+| `storage.k8s.io` | `v1` | StorageClass, VolumeAttachment | Stockage |
+
+### Comment Trouver la Bonne apiVersion ?
+
+```bash
+# Lister les API groups disponibles
+kubectl api-resources
+
+# Voir les versions pour une ressource spécifique
+kubectl api-resources --api-group=apps
+
+# Voir le schéma complet d'une ressource
+kubectl explain deployment
+kubectl explain deployment.spec
+```
+
+### Exemple Complet
+
+```bash
+$ kubectl explain deployment
+KIND:     Deployment
+VERSION:  apps/v1
+
+DESCRIPTION:
+    Deployment enables declarative updates for Pods and ReplicaSets.
+    
+FIELDS:
+   apiVersion   <string>
+     APIVersion defines the versioned schema of this object.
+     
+   kind <string>
+     Kind is a string value representing the REST resource this object represents.
+```
+
+---
+
+## 7. ⚠️ CRITIQUE : Communication Entre Composants (Pas de Parole Directe)
+
+### Fausse Croyance : "Le Scheduler Parle au kubelet"
+
+**❌ FAUX**
+
+Le scheduler ne "parle" pas directement aux kubelets.
+
+### Voici Comment Ça Marche Vraiment
+
+```
+┌──────────────┐
+│  Scheduler   │
+└──────┬───────┘
+       │
+       │ (1) Lit etcd via watch
+       │     "Nouveau Pod sans nœud"
+       │
+       ▼
+┌─────────────────────────────┐
+│  etcd (base de données)     │
+└──────────┬──────────────────┘
+           │
+           │ (2) Scheduler écrit dans etcd
+           │     "nodeName: worker-1"
+           │
+           ▼
+    ┌──────────────┐
+    │  kubelet     │
+    │ (worker-1)   │
+    └──────┬───────┘
+           │
+           │ (3) Lit etcd via watch
+           │     "Pod assigné à moi"
+           │
+           └─→ Lance le conteneur
+```
+
+### Schéma Correct des Composants
+
+```
+         kubectl
+           │
+           ▼ (HTTPS)
+    ┌─────────────────┐
+    │   API Server    │ ← Point d'entrée unique
+    └────────┬────────┘
+             │
+    ┌────────┴────────┐
+    │                 │
+┌───▼──┐          ┌──▼──┐
+│ etcd │          │ Pods │ (via kubelet)
+└──────┘          └──────┘
+    ▲                │
+    │ (watch)    (polling)
+    │                │
+ ┌──┴──┐    ┌─────┬─┴──┐
+ │Sched│    │Contr│Kube│
+ │uler │    │ller │let │
+ └─────┘    └─────┴────┘
+
+Tous lisent/écrivent via l'API Server
+Pas de communication directe
+```
+
+### Avantage de Cette Architecture
+
+- ✓ **Sécurité** : Tout passe par RBAC et admission controllers
+- ✓ **Consistance** : Une seule source de vérité (etcd)
+- ✓ **Scalabilité** : Pas besoin de connecter directement tous les composants
+
+---
+
+## 8. Résumé
+
+| Concept | Points Clés |
+|---------|-----------|
+| **Pipeline API Server** | Auth → RBAC → Admission Mutating → Admission Validating → Storage (etcd) |
+| **kubeconfig** | Fichier `~/.kube/config` avec infos du cluster, certificats, tokens |
+| **apiVersion** | Version de l'API (v1, apps/v1, batch/v1, etc.) pour compatibilité |
+| **Communication** | Les composants NE COMMUNIQUENT PAS directement → tout passe par API + etcd |
+| **API Server HA** | Plusieurs replicas de l'API server avec un load balancer devant |
+- `"batch"` : Jobs, CronJobs
+- `"rbac.authorization.k8s.io"` : Roles, RoleBindings
 - `"networking.k8s.io"` : NetworkPolicies
 - `"*"` : Tous les API groups
 

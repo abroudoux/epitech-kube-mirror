@@ -404,15 +404,296 @@ spec:
 
 ---
 
-## 10. Résumé
+## 10. ⚠️ CRITIQUE : État Déclaré vs État Réel
+
+### Confusion Commune
+
+**etcd ne stocke PAS l'état réel du cluster.** 
+
+```
+État DÉCLARÉ (dans etcd) :
+  "Je veux 3 replicas de nginx"
+  
+État RÉEL (dans les kubelets) :
+  "Il y a 2 replicas nginx et 1 qui démarre"
+```
+
+**etcd = source de vérité de vos intentions**  
+**Kubelets + conteneurs = la réalité**
+
+Les contrôleurs (ReplicaSet controller, Deployment controller) lisent etcd (état désiré), regardent la réalité (kubelet), et corrigent les écarts.
+
+### Conséquences
+
+- Si vous supprimez un objet d'etcd, l'état réel ne change pas immédiatement
+- Si un pod crash, etcd ne le sait pas (seul le kubelet le voit)
+- C'est pour cela qu'il y a une boucle de réconciliation
+
+---
+
+## 11. ⚠️ CRITIQUE : Nombre Impair Obligatoire (Split-Brain)
+
+### Pourquoi Pas 2, 4, 6 Nœuds ?
+
+**Scénario : 2 nœuds etcd** 
+
+```
+Avant partition :
+etcd-1 [OK] ─── etcd-2 [OK]
+Quorum = 2 (majorité de 2)
+
+Partition réseau :
+etcd-1 [OK] │ │ etcd-2 [OK]
+
+Problème :
+- etcd-1 voit : "Que moi, pas de quorum" → bloque les écritures
+- etcd-2 voit : "Que moi, pas de quorum" → bloque les écritures
+- Mais lequel est le vrai leader ?
+
+SI vous aviez un 3ème client etcd...
+- Peut se connecter à etcd-1 et voir une réalité
+- Peut se connecter à etcd-2 et voir une **autre** réalité
+- SPLIT-BRAIN = Deux versions de la vérité
+```
+
+### Scénario : 4 nœuds (Mauvais Mais Pas Catastrophique)
+
+```
+etcd-1 etcd-2 etcd-3 etcd-4
+Quorum = 3 (majorité de 4)
+
+Partition réseau :
+┌─────────────────┐ │ ┌──────┐
+│ 1   2   3       │ │ │ 4    │
+└─────────────────┘ │ └──────┘
+
+Côté 1 : 3 nœuds → HAS QUORUM (peut écrire!)
+Côté 2 : 1 nœud  → PAS quorum (bloque)
+
+Résultat : Les deux côtés ne sont pas d'accord.
+Si vous écrivez sur le côté 1, le côté 2 ne verra pas les mises à jour.
+Quand la partition se remet, il y a des conflits de fusion.
+```
+
+### Scénario : 3 Nœuds (BON)
+
+```
+etcd-1 etcd-2 etcd-3
+Quorum = 2 (majorité de 3)
+
+Partition réseau :
+┌─────────────┐ │ ┌──────┐
+│ 1   2       │ │ │ 3    │
+└─────────────┘ │ └──────┘
+
+Côté 1 : 2 nœuds → HAS QUORUM ✓ (continue)
+Côté 2 : 1 nœud  → PAS quorum ✓ (bloque)
+
+Résultat : Une seule source de vérité (côté 1).
+Quand la partition se remet, etcd-3 regarde etcd-1/2, copie les données manquantes.
+Pas de conflit !
+```
+
+### La Règle
+
+```
+Nombre de nœuds   Quorum   Tolère pertes
+1                 1        0
+3                 2        1 (c'est le minimum de prod)
+5                 3        2
+7                 4        3
+```
+
+**TOUJOURS impair pour éviter le split-brain.**
+
+---
+
+## 12. ⚠️ CRITIQUE : Sauvegarder et Restaurer etcd
+
+### Backup avec `etcdctl`
+
+etcd est sur le **control plane** (sur votre machine de déploiement). 
+
+```bash
+# Faire un snapshot (backup) d'etcd
+sudo etcdctl snapshot save /backup/etcd-snapshot.db \
+  --endpoints=127.0.0.1:2379 \
+  --cacert=/etc/kubernetes/pki/etcd/ca.crt \
+  --cert=/etc/kubernetes/pki/etcd/server.crt \
+  --key=/etc/kubernetes/pki/etcd/server.key
+
+# Vérifier que le snapshot est bon
+sudo etcdctl snapshot status /backup/etcd-snapshot.db
+```
+
+### ⚠️ NE PASSEZ PAS par l'API Server
+
+```bash
+# ❌ FAUX : Passer par l'API
+kubectl get all --all-namespaces > backup.yaml
+
+# Pourquoi : Vous sauvegardez seulement ce que l'API retourne.
+# RBAC peut cacher certains secrets.
+# Vous perdez les leases, les événements, l'historique etcd.
+```
+
+### Restaurer d'un Snapshot
+
+```bash
+# Arrêter le cluster Kubernetes
+sudo systemctl stop kubelet
+sudo systemctl stop etcd  # (ou docker stop etcd si c'est un container)
+
+# Restaurer depuis le snapshot
+sudo etcdctl snapshot restore /backup/etcd-snapshot.db \
+  --data-dir=/var/lib/etcd-restore
+
+# Remplacer l'ancienne BD
+sudo mv /var/lib/etcd /var/lib/etcd-old
+sudo mv /var/lib/etcd-restore /var/lib/etcd
+
+# Redémarrer
+sudo systemctl start etcd
+sudo systemctl start kubelet
+
+# Vérifier
+kubectl get nodes  # Doit montrer vos nœuds
+```
+
+### Fréquence de Backup
+
+- **Petit cluster (< 100 pods)** : Une fois par jour
+- **Cluster production** : Toutes les heures ou tous les 100MB d'etcd
+
+---
+
+## 13. ⚠️ CRITIQUE : Perte du Quorum = Cluster DOWN
+
+### Qu'est-ce qui se passe si etcd perd le quorum ?
+
+**Scénario : 5 nœuds etcd, 3 tombent**
+
+```
+Cluster 5 nœuds :
+etcd-1 [OK]    étcd-2 [CRASH]
+etcd-3 [CRASH] etcd-4 [CRASH]
+etcd-5 [OK]
+
+Quorum = 3 (majorité)
+Nœuds vivants = 2
+2 < 3 → PAS DE QUORUM
+```
+
+### Conséquences Catastrophiques
+
+```
+L'API server ne peut PLUS :
+  ❌ Lire de etcd → kubectl get pods échoue
+  ❌ Écrire à etcd → kubectl apply échoue
+  ❌ Notifier les changements aux contrôleurs
+  
+Impact :
+  ❌ Impossible créer/modifier/supprimer objets
+  ❌ Impossible scaler les replicas
+  ❌ Impossible faire rolling updates
+  
+  ✓ Les pods existants continuent de tourner (pas affectés)
+  ✓ Mais c'est un "gel du temps" — rien ne peut changer
+```
+
+### Comment Éviter
+
+1. **Nombre impair de membres etcd** (3 minimum)
+2. **Topologie external etcd** (ci-dessous)
+3. **Monitoring** : Alerter si un nœud etcd tombe
+4. **Redondance** : Si 1 nœud etcd tombe, le remplacer rapidement
+
+---
+
+## 14. ⚠️ CRITIQUE : Topologies d'etcd
+
+### Topologie 1 : Stacked etcd (kubeadm par défaut)
+
+```
+┌──────────────────────────────┐
+│     Control Plane 1          │
+│  ┌────────────────────────┐  │
+│  │ API server             │  │
+│  │ Scheduler              │  │
+│  │ Controller Manager     │  │
+│  │ kubelet                │  │
+│  │ etcd [STATIC POD]      │  │ ← etcd tourne comme Pod
+│  └────────────────────────┘  │
+└──────────────────────────────┘
+```
+
+**Avantages**:
+- ✓ Simple à déployer (kubeadm init crée tout)
+- ✓ Peu de machines
+- ✓ Facile pour un lab
+
+**Risques**:
+- ❌ Si le control plane crash, etcd crash aussi
+- ❌ Compliqué d'avoir 3 control planes avec 3 etcd stacked (synchronisation délicate)
+
+**Utilisé quand** : Lab, dev, cluster 1-nœud
+
+---
+
+### Topologie 2 : External etcd (Production HA)
+
+```
+┌─────────────────────┐  ┌─────────────────────┐  ┌─────────────────────┐
+│  Control Plane 1    │  │  Control Plane 2    │  │  Control Plane 3    │
+│ ┌───────────────┐   │  │ ┌───────────────┐   │  │ ┌───────────────┐   │
+│ │ API server    │   │  │ │ API server    │   │  │ │ API server    │   │
+│ │ Scheduler     │   │  │ │ Scheduler     │   │  │ │ Scheduler     │   │
+│ │ Controller Mgr│───┼──┼─│ Controller Mgr│───┼──┼─│ Controller Mgr│   │
+│ │ kubelet       │   │  │ │ kubelet       │   │  │ │ kubelet       │   │
+│ └───────────────┘   │  │ └───────────────┘   │  │ └───────────────┘   │
+└─────────────────────┘  └─────────────────────┘  └─────────────────────┘
+         │                          │                        │
+         └──────────────────────────┼────────────────────────┘
+                                    │
+         ┌──────────────────────────┼────────────────────────┐
+         │                          │                        │
+    ┌────▼──────┐            ┌──────▼─────┐            ┌────▼──────┐
+    │  etcd-0   │────────────│  etcd-1    │────────────│  etcd-2   │
+    │ (données) │ (données)  │ (données)  │ (données)  │ (données) │
+    └───────────┘            └────────────┘            └───────────┘
+
+    ← Quorum = 2 (majorité de 3)
+    ← Peut perdre 1 nœud etcd
+```
+
+**Avantages**:
+- ✓ etcd indépendant des control planes
+- ✓ Panne d'un control plane ≠ perte d'etcd
+- ✓ HA robuste
+- ✓ Déploiement complètement automatisable (Ansible, kubeadm join)
+
+**Risques**:
+- ❌ Plus de machines (3 pour etcd + 3 pour control planes = 6 machines minimum)
+- ❌ Plus complexe à déployer
+- ❌ Nécessite de configurer les connexions etcd dans les API servers
+
+**Utilisé quand** : Production, clusters critiques
+
+---
+
+## 15. Résumé
 
 **etcd = Base de données distribuée avec consensus Raft**
-- Stocke **tout l'état du cluster Kubernetes**
+- Stocke **tout l'état DÉCLARÉ du cluster Kubernetes** (pas l'état réel)
 - API Server est le **seul accès à etcd**
 - Raft garantit que tous les nœuds ont les mêmes données
 - Leader accepte les écritures, followers les répliquent
 - Quorum (majorité) doit valider chaque écriture
+- **TOUJOURS nombre IMPAIR** pour éviter split-brain
 - Perte du leader = élection automatique en quelques secondes
+- Perte du quorum = **cluster DOWN complet**
+- Backup avec `etcdctl snapshot save`
 - **Production = 3, 5, ou 7 nœuds etcd minimum**
+- **Topologies** : Stacked (simple) vs External (HA)
 - **ACID guaranties** : Atomicité, Cohérence, Isolement, Durabilité
 - **Leases** : Élection de leader, heartbeats, locks distribuées
