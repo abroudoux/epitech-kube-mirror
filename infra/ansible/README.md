@@ -22,6 +22,25 @@ inventaire = les machines et la connexion  (seule chose qui change entre un run
              depuis le Mac par SSM et un run depuis kube-1 par SSH)
 ```
 
+## Les inventaires
+
+Deux inventaires, **mêmes groupes**, connexion différente :
+
+```
+inventories/
+├── ssm/   depuis le Mac      ansible_connection: aws_ssm, ansible_host = ID d'instance
+└── ssh/   depuis kube-1      ansible_connection: ssh,     ansible_host = IP privée
+```
+
+Groupes : `control_plane` (kube-1, fait le `kubeadm init`), `workers` (kube-2 et kube-3,
+font le `kubeadm join`), `k8s_cluster` (les deux ensemble).
+
+Pas d'inventaire par défaut dans `ansible.cfg` : on écrit toujours `-i inventories/ssm`
+ou `-i inventories/ssh`, pour ne pas lancer un run avec la mauvaise connexion.
+
+Vérifier un inventaire : `ansible-inventory -i inventories/ssm --graph`
+
 ## Avancement
 
 - [x] 1. Squelette
+- [x] 2. Inventaires
