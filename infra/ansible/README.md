@@ -10,8 +10,12 @@ Il grandit à chaque commit. À la fin, ce fichier décrit toute la structure.
 | `inventories/` | La liste des machines et la façon de s'y connecter | **Où** et **comment** me connecter ? |
 | `group_vars/` | Les valeurs de configuration (versions, plages réseau, secrets chiffrés) | **Avec quelles valeurs** ? |
 | `roles/` | Une brique réutilisable par sujet (containerd, kubeadm, Calico...) | **Comment** installer cette brique ? |
-| `playbooks/` | Les points d'entrée qu'on lance | **Quelles briques, sur quelles machines, dans quel ordre** ? |
+| `*.yml` à la racine (`site.yml`, `bootstrap.yml`...) | Les playbooks : les points d'entrée qu'on lance | **Quelles briques, sur quelles machines, dans quel ordre** ? |
 | `ansible.cfg` | Réglages d'Ansible pour ce projet | |
+
+> Les playbooks sont à la racine, à côté de `group_vars/` : Ansible ne charge
+> `group_vars/` qu'à côté de l'inventaire ou du playbook. Ainsi une seule copie des
+> variables sert aux deux inventaires.
 
 ## Le principe
 
