@@ -9,3 +9,4 @@
   become: true
   roles:
     - common
+    - containerd

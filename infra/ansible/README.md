@@ -117,6 +117,12 @@ désactivé, SELinux permissif, modules `overlay` et `br_netfilter`, paramètres
 remplace pas au redémarrage), `/etc/hosts`, chrony actif. Tout ce qui doit survivre à
 l'extinction du soir est écrit dans des fichiers (`/etc/modules-load.d`, `/etc/sysctl.d`...).
 
+Rôle `containerd` (même playbook, joué après `common`) : paquet Amazon Linux 2.2.7 verrouillé
+avec `dnf versionlock` (un `dnf update` ne le change pas), config = défaut de cette version
++ `SystemdCgroup = true` + image `pause:3.10.2` (celle de kubeadm 1.36), service activé.
+Le redémarrage de containerd passe par un **handler** : il ne se déclenche que si la config
+a vraiment changé.
+
 ## Avancement
 
 - [x] 1. Squelette
@@ -124,3 +130,4 @@ l'extinction du soir est écrit dans des fichiers (`/etc/modules-load.d`, `/etc/
 - [x] 3. Variables et vault
 - [x] 4. Bootstrap de kube-1
 - [x] 5. Rôle common (préparation de l'OS)
+- [x] 6. Rôle containerd
