@@ -1,0 +1,89 @@
+---
+# Rôle common : prépare l'OS de chaque nœud avant d'installer Kubernetes.
+# Tourne sur les 3 machines, depuis kube-1 en SSH.
+
+# --- Paquets ---
+- name: Installer les paquets requis par Kubernetes
+  ansible.builtin.dnf:
+    name: "{{ common_packages }}"
+    state: present
+
+# --- Swap : kubelet refuse de démarrer avec du swap ---
+- name: Désactiver le swap tout de suite
+  ansible.builtin.command: swapoff -a
+  when: ansible_facts['swaptotal_mb'] | int > 0
+
+- name: Commenter les lignes swap de /etc/fstab (pour qu'il ne revienne pas au redémarrage)
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^([^#].*\sswap\s.*)$'
+    replace: '# \1'
+
+# --- SELinux : permissif, de façon permanente ---
+- name: SELinux en permissif au démarrage
+  ansible.builtin.lineinfile:
+    path: /etc/selinux/config
+    regexp: '^SELINUX='
+    line: SELINUX=permissive
+
+- name: Lire l'état actuel de SELinux
+  ansible.builtin.command: getenforce
+  register: common_selinux_state
+  changed_when: false
+
+- name: SELinux en permissif tout de suite
+  ansible.builtin.command: setenforce 0
+  when: common_selinux_state.stdout == 'Enforcing'
+
+# --- Modules noyau : chargés maintenant ET au démarrage ---
+- name: Charger les modules noyau et les rendre permanents
+  community.general.modprobe:
+    name: "{{ item }}"
+    state: present
+    persistent: present
+  loop: "{{ common_kernel_modules }}"
+
+# --- Paramètres noyau : appliqués maintenant ET écrits dans /etc/sysctl.d ---
+- name: Appliquer les paramètres noyau réseau
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/99-kubernetes.conf
+    state: present
+    reload: true
+  loop: "{{ common_sysctl | dict2items }}"
+
+# --- Noms de machines : le nœud Kubernetes prend le nom de la machine ---
+- name: Donner à la machine le nom de l'inventaire (kube-1, kube-2, kube-3)
+  ansible.builtin.hostname:
+    name: "{{ inventory_hostname }}"
+
+# Sans cela, cloud-init remet le nom ip-10-0-0-X... à chaque redémarrage d'AWS.
+- name: Empêcher cloud-init de renommer la machine au démarrage
+  ansible.builtin.copy:
+    dest: /etc/cloud/cloud.cfg.d/99-preserve-hostname.cfg
+    content: "preserve_hostname: true\n"
+    mode: "0644"
+
+- name: Faire se connaître les nœuds entre eux dans /etc/hosts
+  ansible.builtin.blockinfile:
+    path: /etc/hosts
+    marker: "# {mark} ANSIBLE kubernetes nodes"
+    block: |
+      {% for host in groups['k8s_cluster'] %}
+      {{ hostvars[host].node_ip }} {{ host }}
+      {% endfor %}
+
+# --- Services ---
+# firewalld n'est pas installé sur Amazon Linux 2023 : rien à désactiver.
+# Le filtrage est assuré par le security group AWS (80/443 + trafic entre membres).
+- name: S'assurer que firewalld n'est pas présent
+  ansible.builtin.package:
+    name: firewalld
+    state: absent
+
+- name: S'assurer que la synchronisation horaire tourne
+  ansible.builtin.service:
+    name: chronyd
+    state: started
+    enabled: true

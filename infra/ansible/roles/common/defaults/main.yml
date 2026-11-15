@@ -1,0 +1,15 @@
+# Valeurs par défaut du rôle common : préparation de l'OS avant kubeadm.
+common_packages:
+  - iptables-nft     # kube-proxy (mode iptables, décision 2.3)
+  - conntrack-tools  # suivi des connexions (services)
+  - socat            # kubectl port-forward
+  - iproute-tc       # commande tc, vérifiée par kubeadm
+# Modules noyau chargés au démarrage.
+common_kernel_modules:
+  - overlay          # système de fichiers en couches de containerd
+  - br_netfilter     # le trafic des ponts Linux passe par iptables
+# Paramètres noyau nécessaires au réseau des pods.
+common_sysctl:
+  net.ipv4.ip_forward: 1
+  net.bridge.bridge-nf-call-iptables: 1
+  net.bridge.bridge-nf-call-ip6tables: 1

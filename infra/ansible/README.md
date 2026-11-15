@@ -101,9 +101,26 @@ task sync        # depuis la racine du dépôt, ~1 à 3 min (SSM)
 - Pas de `git pull` sur kube-1 : le dépôt est privé et nous ne pouvons pas y ajouter de
   clé de déploiement (droits administrateur nécessaires).
 
+## Phase 1 : préparer les nœuds (`prepare_nodes.yml`)
+
+Depuis kube-1, en SSH, après un `task sync` (le nom de la phase est le nom du playbook) :
+
+```bash
+# sur kube-1 (task connect), ou depuis le Mac avec ansible -i inventories/ssm kube-1 -m command
+cd ~/ansible
+~/ansible-venv/bin/ansible-playbook -i inventories/ssh prepare_nodes.yml
+```
+
+Rôle `common`, sur les 3 machines : paquets (iptables-nft, conntrack, socat, tc), swap
+désactivé, SELinux permissif, modules `overlay` et `br_netfilter`, paramètres réseau du noyau
+(`ip_forward`...), noms `kube-1/2/3` (avec `preserve_hostname` pour que cloud-init ne les
+remplace pas au redémarrage), `/etc/hosts`, chrony actif. Tout ce qui doit survivre à
+l'extinction du soir est écrit dans des fichiers (`/etc/modules-load.d`, `/etc/sysctl.d`...).
+
 ## Avancement
 
 - [x] 1. Squelette
 - [x] 2. Inventaires
 - [x] 3. Variables et vault
 - [x] 4. Bootstrap de kube-1
+- [x] 5. Rôle common (préparation de l'OS)
