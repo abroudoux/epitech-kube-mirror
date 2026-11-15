@@ -11,6 +11,15 @@ tasks:
     cmds:
       - aws sso login --profile "{{.AWS_PROFILE}}"
 
+  sync:
+    desc: Envoie le code Ansible du Mac vers kube-1 (à faire après chaque modification)
+    dir: infra/ansible
+    env:
+      OBJC_DISABLE_INITIALIZE_FORK_SAFETY: "YES"
+      AWS_PROFILE: "{{.AWS_PROFILE}}"
+    cmds:
+      - ansible-playbook -i inventories/ssm bootstrap.yml --tags sync
+
   connect:
     desc: Ouvre une session SSM sur un nœud Kubernetes
     vars:

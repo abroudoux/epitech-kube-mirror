@@ -60,9 +60,26 @@
   # S'exécute aussi en mode --check : l'archive est un fichier temporaire local,
   # et la tâche suivante en a besoin pour être simulée.
   check_mode: false
+  # Tag "sync" : permet de ne rejouer QUE l'envoi du code (ansible-playbook ... --tags sync).
+  tags: [sync]
+
+- name: Relever l'origine du code envoyé (commit, modifications, auteur)
+  delegate_to: localhost
+  become: false
+  ansible.builtin.shell: |
+    echo "commit : $(git rev-parse --short HEAD) ($(git rev-parse --abbrev-ref HEAD))"
+    echo "fichiers non committés : $(git status --porcelain . | wc -l | tr -d ' ')"
+    echo "envoyé par : $(git config user.name), le $(date '+%Y-%m-%d %H:%M')"
+  args:
+    chdir: "{{ playbook_dir }}"
+  register: ansible_control_node_origin
+  changed_when: false
+  check_mode: false
+  tags: [sync]
 
 - name: Envoyer et décompresser le projet sur kube-1
   become: false
+  tags: [sync]
   block:
     - name: Créer le dossier du projet
       ansible.builtin.file:
@@ -75,6 +92,13 @@
       ansible.builtin.unarchive:
         src: /tmp/ansible-project.tgz
         dest: "{{ ansible_control_node_project_dir }}"
+
+    # Sur kube-1, on voit ainsi d'où vient le code (kube-1 est partagé par l'équipe).
+    - name: Noter l'origine du code dans SYNCED_FROM.txt
+      ansible.builtin.copy:
+        content: "{{ ansible_control_node_origin.stdout }}\n"
+        dest: "{{ ansible_control_node_project_dir }}/SYNCED_FROM.txt"
+        mode: "0644"
 
     # Le mot de passe du vault part à part, avec des droits restreints.
     - name: Envoyer le mot de passe du vault

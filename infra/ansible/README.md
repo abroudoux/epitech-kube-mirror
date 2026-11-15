@@ -83,6 +83,24 @@ ansible-playbook -i inventories/ssm bootstrap.yml
 - Vérifier ensuite depuis kube-1 :
   `cd ~/ansible && ~/ansible-venv/bin/ansible -i inventories/ssh k8s_cluster -m ping`
 
+## Envoyer le code sur kube-1 (`task sync`)
+
+On écrit le code sur le Mac, mais on lance l'installation depuis kube-1 : il faut donc
+**renvoyer le code à chaque modification**, avant de lancer une phase.
+
+```bash
+task sync        # depuis la racine du dépôt, ~1 à 3 min (SSM)
+```
+
+- C'est `bootstrap.yml --tags sync` : seules les tâches d'envoi sont jouées (archive,
+  décompression, `.vault_pass`, collections).
+- L'archive contient le dossier de travail **tel quel** (même non committé). Le fichier
+  `~/ansible/SYNCED_FROM.txt` sur kube-1 indique le commit, le nombre de fichiers non
+  committés, l'auteur et l'heure du dernier envoi. kube-1 est partagé : le dernier qui
+  synchronise écrase les autres, d'où ce fichier.
+- Pas de `git pull` sur kube-1 : le dépôt est privé et nous ne pouvons pas y ajouter de
+  clé de déploiement (droits administrateur nécessaires).
+
 ## Avancement
 
 - [x] 1. Squelette
