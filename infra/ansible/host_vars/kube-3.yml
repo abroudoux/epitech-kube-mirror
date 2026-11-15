@@ -1,0 +1,2 @@
+# IP privée de kube-3, quelle que soit la connexion (ssm ou ssh).
+node_ip: 10.0.0.203

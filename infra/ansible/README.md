@@ -44,7 +44,26 @@ ou `-i inventories/ssh`, pour ne pas lancer un run avec la mauvaise connexion.
 
 Vérifier un inventaire : `ansible-inventory -i inventories/ssm --graph`
 
+## Les variables et le vault
+
+```
+group_vars/all/main.yml    valeurs publiques (version, plages réseau, ports, kubelet)
+group_vars/all/vault.yml   secrets, CHIFFRÉ avec ansible-vault
+host_vars/<machine>.yml    valeurs propres à une machine (node_ip = IP privée)
+.vault_pass                mot de passe du vault : local, JAMAIS dans Git
+```
+
+- `group_vars/all/` est un dossier : tous ses fichiers sont lus.
+- Le mot de passe du vault se partage entre nous **hors Git**. Sans `.vault_pass`
+  dans ce dossier, Ansible ne peut pas lire les secrets.
+- `node_ip` est l'IP privée de chaque machine, identique quelle que soit la connexion.
+  L'adresse de l'API en est déduite (`ansible_host` vaut un ID d'instance en SSM).
+- Voir un secret : `ansible-vault view group_vars/all/vault.yml`
+  Le modifier : `ansible-vault edit group_vars/all/vault.yml`
+- Le token du `kubeadm join` n'est stocké nulle part : il est généré pendant le run.
+
 ## Avancement
 
 - [x] 1. Squelette
 - [x] 2. Inventaires
+- [x] 3. Variables et vault
