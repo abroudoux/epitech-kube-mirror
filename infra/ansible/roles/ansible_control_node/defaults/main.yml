@@ -1,0 +1,14 @@
+# Valeurs par défaut du rôle ansible_control_node (les plus faibles : tout les écrase).
+ansible_control_node_home: /home/ssm-user
+ansible_control_node_project_dir: "{{ ansible_control_node_home }}/ansible"
+# Venv dédié : l'ancien ~/venv (tests manuels) contient le paquet "ansible" qui impose ansible-core 2.19.
+ansible_control_node_venv: "{{ ansible_control_node_home }}/ansible-venv"
+ansible_control_node_ansible_core_version: "2.20.3"
+ansible_control_node_packages:
+  - git
+  - tmux
+  - python3.12
+  - python3.12-pip
+ansible_control_node_ssh_key: "{{ ansible_control_node_home }}/.ssh/id_ed25519"
+# Même commentaire que la clé déjà présente sur kube-1 : elle est reconnue et réutilisée.
+ansible_control_node_ssh_key_comment: kube1-ansible

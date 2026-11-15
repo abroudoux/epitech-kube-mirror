@@ -62,8 +62,30 @@ host_vars/<machine>.yml    valeurs propres à une machine (node_ip = IP privée)
   Le modifier : `ansible-vault edit group_vars/all/vault.yml`
 - Le token du `kubeadm join` n'est stocké nulle part : il est généré pendant le run.
 
+## Le bootstrap (`bootstrap.yml`)
+
+Rend kube-1 capable de lancer Ansible sur tout le cluster en SSH. À lancer depuis le Mac,
+par SSM (le SSH n'existe pas encore). Compter quelques minutes (SSM : ~5 à 60 s par tâche).
+
+```bash
+export OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES   # nécessaire sur macOS pour aws_ssm
+export AWS_PROFILE=kubequest                     # après : task login
+ansible-playbook -i inventories/ssm bootstrap.yml
+```
+
+- Play 1 (`control_plane`, rôle `ansible_control_node`) : installe git, tmux, Python 3.12,
+  un venv `~/ansible-venv` avec ansible-core, génère la clé SSH, envoie le projet (archive)
+  et le `.vault_pass`, installe les collections de `requirements.yml`.
+- Play 2 (`k8s_cluster`) : dépose la clé publique de kube-1 dans `authorized_keys` de
+  **toutes** les machines, kube-1 compris (l'inventaire `ssh` joint aussi kube-1 par SSH).
+- Rejouable sans risque : relancé, il ne change que ce qui diffère (idempotence).
+- `--check` s'arrête sur une machine vierge (le dossier à remplir n'existe que dans un vrai run).
+- Vérifier ensuite depuis kube-1 :
+  `cd ~/ansible && ~/ansible-venv/bin/ansible -i inventories/ssh k8s_cluster -m ping`
+
 ## Avancement
 
 - [x] 1. Squelette
 - [x] 2. Inventaires
 - [x] 3. Variables et vault
+- [x] 4. Bootstrap de kube-1
