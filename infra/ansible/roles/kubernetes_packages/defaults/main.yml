@@ -1,0 +1,11 @@
+# Valeurs par défaut du rôle kubernetes_packages.
+# kubernetes_minor_version et kubernetes_version viennent de group_vars/all/main.yml.
+# Le dépôt officiel a un chemin par version mineure : changer la mineure change de dépôt.
+kubernetes_repo_url: "https://pkgs.k8s.io/core:/stable:/v{{ kubernetes_minor_version }}/rpm"
+# Paquets bloqués dans le dépôt : "dnf update" ne les touche jamais.
+kubernetes_locked_packages:
+  - kubelet
+  - kubeadm
+  - kubectl
+  - cri-tools
+  - kubernetes-cni

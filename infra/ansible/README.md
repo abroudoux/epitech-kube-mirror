@@ -123,6 +123,14 @@ avec `dnf versionlock` (un `dnf update` ne le change pas), config = défaut de c
 Le redémarrage de containerd passe par un **handler** : il ne se déclenche que si la config
 a vraiment changé.
 
+Rôle `kubernetes_packages` (3e rôle de `prepare_nodes.yml`) : dépôt officiel `pkgs.k8s.io` de la
+version mineure (`kubernetes_minor_version`), versions figées par `exclude` dans le dépôt
+(méthode officielle, levée seulement par `disable_excludes` lors d'une installation voulue),
+`kubeadm` + `kubelet` + `crictl` sur les 3 nœuds, `kubectl` sur kube-1 seulement. Le kubelet est
+**activé mais pas démarré** : sans config il échouerait en boucle, c'est `kubeadm init/join` qui
+l'écrit puis le démarre. Pour monter en version : changer `kubernetes_minor_version` et
+`kubernetes_version` dans `group_vars/all/main.yml`, control plane d'abord, workers ensuite.
+
 ## Avancement
 
 - [x] 1. Squelette
@@ -131,3 +139,4 @@ a vraiment changé.
 - [x] 4. Bootstrap de kube-1
 - [x] 5. Rôle common (préparation de l'OS)
 - [x] 6. Rôle containerd
+- [x] 7. Rôle kubernetes_packages
