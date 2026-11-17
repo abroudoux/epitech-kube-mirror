@@ -11,3 +11,4 @@
     - common
     - containerd
     - kubernetes_packages
+    - kubelet_config

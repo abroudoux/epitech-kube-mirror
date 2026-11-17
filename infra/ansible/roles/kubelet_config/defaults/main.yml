@@ -1,0 +1,2 @@
+# Dossier des patchs kubeadm, lu par "kubeadm init" et "kubeadm join".
+kubelet_patches_dir: /etc/kubernetes/patches

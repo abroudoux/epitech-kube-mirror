@@ -131,6 +131,12 @@ version mineure (`kubernetes_minor_version`), versions figées par `exclude` dan
 l'écrit puis le démarre. Pour monter en version : changer `kubernetes_minor_version` et
 `kubernetes_version` dans `group_vars/all/main.yml`, control plane d'abord, workers ensuite.
 
+Rôle `kubelet_config` (4e rôle de `prepare_nodes.yml`) : écrit sur chaque nœud un patch kubeadm
+(`/etc/kubernetes/patches/kubeletconfiguration+merge.yaml`) avec ses réservations de ressources
+(`kubeReserved`, `systemReserved`, `evictionHard`). Pourquoi un patch : kubeadm enregistre la config
+du kubelet dans un ConfigMap **commun au cluster**, que les workers récupèrent en rejoignant ; sans
+patch, ils hériteraient des valeurs de kube-1. Le patch lit les variables de **chaque** machine.
+
 ## Avancement
 
 - [x] 1. Squelette
@@ -140,3 +146,4 @@ l'écrit puis le démarre. Pour monter en version : changer `kubernetes_minor_ve
 - [x] 5. Rôle common (préparation de l'OS)
 - [x] 6. Rôle containerd
 - [x] 7. Rôle kubernetes_packages
+- [x] 8. Rôle kubelet_config (réservations du kubelet par nœud)

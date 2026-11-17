@@ -1,0 +1,11 @@
+# Réglages du kubelet PROPRES À CE NŒUD, appliqués par kubeadm par-dessus la config commune
+# du cluster (patch de type "merge", cible "kubeletconfiguration").
+# Valeurs lues dans les variables de la machine : kube-1 en réserve plus que les workers.
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+kubeReserved:
+{{ kubelet_kube_reserved | to_nice_yaml(indent=2) | indent(2, true) }}
+systemReserved:
+{{ kubelet_system_reserved | to_nice_yaml(indent=2) | indent(2, true) }}
+evictionHard:
+{{ kubelet_eviction_hard | to_nice_yaml(indent=2) | indent(2, true) }}
