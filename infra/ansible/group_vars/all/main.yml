@@ -1,0 +1,48 @@
+# Variables communes à toutes les machines (valeurs des décisions DECISIONS_INIT_CLUSTER.md).
+# Les secrets ne sont PAS ici : voir vault.yml (chiffré).
+
+# --- Kubernetes (décision 3 : dernière version moins une) ---
+kubernetes_minor_version: "1.36"
+kubernetes_version: "1.36.6"
+
+# --- API (décision 8) ---
+# Adresse de l'API = IP privée de kube-1, lue dans host_vars/kube-1.yml.
+kube_apiserver_ip: "{{ hostvars['kube-1'].node_ip }}"
+kube_apiserver_port: 6443
+# IP/noms supplémentaires dans le certificat de l'API (accès depuis l'extérieur plus tard).
+kube_apiserver_extra_sans:
+  - 51.21.34.129
+
+# --- Réseau (décisions 9, 10, 11) ---
+pod_cidr: 10.244.0.0/16
+service_cidr: 10.96.0.0/12
+cluster_domain: cluster.local
+# Plage élargie pour que Traefik écoute sur les ports 80 et 443.
+service_node_port_range: 80-32767
+# Calico 3.33 teste Kubernetes 1.35, 1.36 et 1.37 (documentation Tigera, vérifiée).
+calico_version: "v3.33.1"
+calico_encapsulation: VXLAN
+
+# --- OIDC (décision 12) ---
+oidc_issuer_url: https://dex.51-21-34-129.sslip.io
+# Client OIDC (audience du jeton) : doit être IDENTIQUE à celui configuré dans dex.
+# Valeur PROVISOIRE à fixer avant le déploiement de dex ; le fichier est rechargé à chaud
+# par l'API, donc la changer plus tard ne demande pas de réinstaller.
+oidc_client_id: kubernetes
+# Le nom de l'utilisateur est l'e-mail ; ses groupes viennent du claim "groups".
+oidc_username_claim: email
+oidc_groups_claim: groups
+
+# --- Patchs kubeadm propres à chaque nœud (rôles kubelet_config et control_plane) ---
+kubelet_patches_dir: /etc/kubernetes/patches
+
+# --- Réservations de ressources du kubelet (défaut validé, valeurs à discuter) ---
+# Machines : 2 vCPU, ~3,8 Gio de RAM.
+kubelet_kube_reserved:
+  cpu: 200m
+  memory: 400Mi
+kubelet_system_reserved:
+  cpu: 100m
+  memory: 300Mi
+kubelet_eviction_hard:
+  memory.available: 250Mi

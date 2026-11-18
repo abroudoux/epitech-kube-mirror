@@ -1,0 +1,107 @@
+---
+# Rôle cluster_reset : remet un nœud dans l'état d'AVANT "kubeadm init" / "kubeadm join".
+# Les paquets, containerd, le kernel et le patch du kubelet restent (ce sont les phases
+# prepare_nodes, longues à refaire). Rejouable : sur un nœud déjà vierge, il ne change rien.
+#
+# "kubeadm reset" ne fait que le minimum. Il LAISSE la configuration CNI, les règles iptables,
+# ~/.kube et tout ce que nos rôles ont posé : il faut nettoyer ces restes nous-mêmes.
+
+- name: Chercher des traces d'un cluster sur ce nœud
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ cluster_reset_traces }}"
+  register: cluster_reset_found
+
+- name: Retenir si le nœud porte un cluster
+  ansible.builtin.set_fact:
+    cluster_reset_needed: "{{ cluster_reset_found.results | selectattr('stat.exists') | list | length > 0 }}"
+
+# Arrête le kubelet, les conteneurs, et supprime les certificats, les kubeconfig, les manifestes
+# des pods statiques et (sur kube-1) les données d'etcd.
+- name: Remettre le nœud à zéro (kubeadm reset)
+  ansible.builtin.command: kubeadm reset --force
+  when: cluster_reset_needed
+
+# --- Ce que kubeadm reset ne nettoie pas ---
+- name: Supprimer les fichiers laissés par nos rôles et par le cluster
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ cluster_reset_leftovers }}"
+
+# Le fichier-témoin /etc/kubernetes/calico/<version>/.applied (supprimé ci-dessus) est CRUCIAL :
+# s'il survivait, la prochaine installation croirait Calico déjà appliqué et le sauterait.
+
+- name: Lister la configuration CNI laissée par Calico
+  ansible.builtin.find:
+    paths: /etc/cni/net.d
+    patterns: "*"
+  register: cluster_reset_cni
+
+- name: Supprimer la configuration CNI
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ cluster_reset_cni.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+
+# Interfaces réseau créées par Calico (vxlan.calico, cali...). tunl0 est créé par le noyau : on ne le touche pas.
+- name: Lister les interfaces réseau de Calico
+  ansible.builtin.command: ip -o link show
+  register: cluster_reset_links
+  changed_when: false
+
+- name: Supprimer les interfaces réseau de Calico
+  ansible.builtin.command: ip link delete {{ item }}
+  loop: "{{ cluster_reset_links.stdout | regex_findall('(?m)^\\d+: (vxlan\\.calico|cali[0-9a-f]+)[@:]') }}"
+
+# Règles iptables posées par kube-proxy (KUBE-*) et Calico (cali-*).
+- name: Lire les règles iptables
+  ansible.builtin.command: iptables-save
+  register: cluster_reset_iptables
+  changed_when: false
+
+- name: Vider les règles iptables de Kubernetes et de Calico
+  ansible.builtin.shell: iptables -F && iptables -t nat -F && iptables -t mangle -F && iptables -X
+  when: cluster_reset_iptables.stdout is search('KUBE-|cali-')
+
+# Efface l'état en mémoire de containerd (CNI) et s'assure que le kubelet est arrêté mais activé
+# (même état qu'après prepare_nodes : il redémarrera avec kubeadm init / join).
+- name: Redémarrer containerd
+  ansible.builtin.service:
+    name: containerd
+    state: restarted
+  when: cluster_reset_needed
+
+- name: Kubelet arrêté mais activé
+  ansible.builtin.service:
+    name: kubelet
+    state: stopped
+    enabled: true
+
+# --- Contrôle : le nœud est-il vraiment vierge ? ---
+- name: Relever l'état du nœud après le reset
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ cluster_reset_traces + ['/etc/kubernetes/calico', '/etc/cni/net.d/10-calico.conflist'] }}"
+  register: cluster_reset_after
+
+- name: Lister les conteneurs encore présents
+  ansible.builtin.command: crictl ps -q
+  register: cluster_reset_containers
+  changed_when: false
+
+- name: Lister les ports d'écoute de Kubernetes
+  ansible.builtin.command: ss -ltnH
+  register: cluster_reset_ports
+  changed_when: false
+
+- name: Le nœud est vierge
+  ansible.builtin.assert:
+    that:
+      - cluster_reset_after.results | selectattr('stat.exists') | list | length == 0
+      - cluster_reset_containers.stdout | trim == ''
+      - cluster_reset_ports.stdout is not search(':(6443|10250|2379|2380) ')
+    success_msg: "{{ inventory_hostname }} est vierge : plus de certificats, de conteneurs ni de ports Kubernetes"
+    fail_msg: "{{ inventory_hostname }} garde des traces du cluster : voir les tâches ci-dessus"

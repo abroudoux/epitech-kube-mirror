@@ -1,0 +1,50 @@
+---
+# Rôle kubernetes_packages : kubeadm, kubelet (tous les nœuds) et kubectl (kube-1).
+
+# "exclude" est la méthode officielle de Kubernetes pour figer les versions : le dépôt
+# existe mais dnf n'y touche pas, sauf demande explicite (disable_excludes ci-dessous).
+- name: Déclarer le dépôt Kubernetes de la version {{ kubernetes_minor_version }}
+  ansible.builtin.yum_repository:
+    name: kubernetes
+    description: Kubernetes {{ kubernetes_minor_version }}
+    baseurl: "{{ kubernetes_repo_url }}/"
+    gpgcheck: true
+    gpgkey: "{{ kubernetes_repo_url }}/repodata/repomd.xml.key"
+    exclude: "{{ kubernetes_locked_packages }}"
+    enabled: true
+
+# kubeadm : sur TOUS les nœuds (les workers en ont besoin pour "kubeadm join").
+# cri-tools (crictl) n'est plus installé avec kubeadm : on le demande explicitement.
+# Sa version est celle du dépôt v{{ kubernetes_minor_version }}, qui lui est propre.
+- name: Installer kubeadm, kubelet et crictl
+  ansible.builtin.dnf:
+    name:
+      - "kubeadm-{{ kubernetes_version }}"
+      - "kubelet-{{ kubernetes_version }}"
+      - cri-tools
+    state: present
+    disable_excludes: kubernetes
+
+# kubectl : seulement là où on administre le cluster (il lit le kubeconfig admin de kube-1).
+- name: Installer kubectl sur le control plane
+  ansible.builtin.dnf:
+    name: "kubectl-{{ kubernetes_version }}"
+    state: present
+    disable_excludes: kubernetes
+  when: inventory_hostname in groups['control_plane']
+
+# Activé (il redémarrera avec la machine) mais PAS démarré : sans configuration, il
+# échouerait en boucle. kubeadm init / join écrit sa config puis le démarre.
+- name: Activer le kubelet au démarrage sans le démarrer
+  ansible.builtin.service:
+    name: kubelet
+    enabled: true
+
+# crictl : outil de diagnostic de containerd.
+- name: Indiquer à crictl où se trouve containerd
+  ansible.builtin.copy:
+    dest: /etc/crictl.yaml
+    content: |
+      runtime-endpoint: unix:///run/containerd/containerd.sock
+      image-endpoint: unix:///run/containerd/containerd.sock
+    mode: "0644"

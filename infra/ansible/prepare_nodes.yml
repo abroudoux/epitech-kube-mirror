@@ -1,0 +1,14 @@
+---
+# Phase 1 de l'installation : préparer l'OS de chaque nœud.
+# À lancer depuis kube-1, en SSH :
+#   cd ~/ansible
+#   ~/ansible-venv/bin/ansible-playbook -i inventories/ssh prepare_nodes.yml
+
+- name: Préparer l'OS de tous les nœuds
+  hosts: k8s_cluster
+  become: true
+  roles:
+    - common
+    - containerd
+    - kubernetes_packages
+    - kubelet_config

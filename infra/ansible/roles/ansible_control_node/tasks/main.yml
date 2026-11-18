@@ -1,0 +1,115 @@
+---
+# Rôle ansible_control_node : rend une machine capable de lancer Ansible sur les autres.
+# Joué sur kube-1, depuis le Mac, par SSM.
+
+- name: Installer git, tmux et Python 3.12
+  ansible.builtin.dnf:
+    name: "{{ ansible_control_node_packages }}"
+    state: present
+
+# Tâches suivantes : on agit sur le home de ssm-user, pas en root.
+- name: Installer Ansible dans un environnement virtuel
+  become: false
+  block:
+    - name: Installer ansible-core dans le venv
+      ansible.builtin.pip:
+        name: "ansible-core=={{ ansible_control_node_ansible_core_version }}"
+        virtualenv: "{{ ansible_control_node_venv }}"
+        virtualenv_command: python3.12 -m venv
+
+    - name: Créer le dossier ~/.ssh
+      ansible.builtin.file:
+        path: "{{ ansible_control_node_home }}/.ssh"
+        state: directory
+        mode: "0700"
+
+    # openssh_keypair décrit l'état voulu ("cette clé existe") : relancé, il ne change rien.
+    - name: Générer la clé SSH de kube-1
+      community.crypto.openssh_keypair:
+        path: "{{ ansible_control_node_ssh_key }}"
+        type: ed25519
+        comment: "{{ ansible_control_node_ssh_key_comment }}"
+
+    - name: Lire la clé publique
+      ansible.builtin.slurp:
+        src: "{{ ansible_control_node_ssh_key }}.pub"
+      register: ansible_control_node_pubkey_file
+
+    # Mémorisé pour le play suivant (les faits d'un hôte restent disponibles dans le run).
+    - name: Garder la clé publique en mémoire
+      ansible.builtin.set_fact:
+        ansible_control_node_public_key: "{{ ansible_control_node_pubkey_file.content | b64decode | trim }}"
+
+# --- Envoi du projet : une archive, car chaque tâche coûte ~5 s via SSM ---
+- name: Créer l'archive du projet sur le Mac
+  delegate_to: localhost
+  become: false
+  ansible.builtin.command:
+    argv:
+      - tar
+      - czf
+      - /tmp/ansible-project.tgz
+      - --exclude=.vault_pass
+      - --exclude=.git
+      - -C
+      - "{{ playbook_dir }}"
+      - .
+  environment:
+    COPYFILE_DISABLE: "1"   # évite les fichiers ._* de macOS dans l'archive
+  changed_when: true
+  # S'exécute aussi en mode --check : l'archive est un fichier temporaire local,
+  # et la tâche suivante en a besoin pour être simulée.
+  check_mode: false
+  # Tag "sync" : permet de ne rejouer QUE l'envoi du code (ansible-playbook ... --tags sync).
+  tags: [sync]
+
+- name: Relever l'origine du code envoyé (commit, modifications, auteur)
+  delegate_to: localhost
+  become: false
+  ansible.builtin.shell: |
+    echo "commit : $(git rev-parse --short HEAD) ($(git rev-parse --abbrev-ref HEAD))"
+    echo "fichiers non committés : $(git status --porcelain . | wc -l | tr -d ' ')"
+    echo "envoyé par : $(git config user.name), le $(date '+%Y-%m-%d %H:%M')"
+  args:
+    chdir: "{{ playbook_dir }}"
+  register: ansible_control_node_origin
+  changed_when: false
+  check_mode: false
+  tags: [sync]
+
+- name: Envoyer et décompresser le projet sur kube-1
+  become: false
+  tags: [sync]
+  block:
+    - name: Créer le dossier du projet
+      ansible.builtin.file:
+        path: "{{ ansible_control_node_project_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Décompresser le projet (écrase l'ancienne version)
+      # Remarque : les fichiers supprimés sur le Mac ne le sont pas sur kube-1.
+      ansible.builtin.unarchive:
+        src: /tmp/ansible-project.tgz
+        dest: "{{ ansible_control_node_project_dir }}"
+
+    # Sur kube-1, on voit ainsi d'où vient le code (kube-1 est partagé par l'équipe).
+    - name: Noter l'origine du code dans SYNCED_FROM.txt
+      ansible.builtin.copy:
+        content: "{{ ansible_control_node_origin.stdout }}\n"
+        dest: "{{ ansible_control_node_project_dir }}/SYNCED_FROM.txt"
+        mode: "0644"
+
+    # Le mot de passe du vault part à part, avec des droits restreints.
+    - name: Envoyer le mot de passe du vault
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/.vault_pass"
+        dest: "{{ ansible_control_node_project_dir }}/.vault_pass"
+        mode: "0600"
+
+    - name: Installer les collections Ansible sur kube-1
+      ansible.builtin.command:
+        cmd: "{{ ansible_control_node_venv }}/bin/ansible-galaxy collection install -r requirements.yml"
+        chdir: "{{ ansible_control_node_project_dir }}"
+      register: ansible_control_node_galaxy
+      changed_when: "'Installing' in ansible_control_node_galaxy.stdout"

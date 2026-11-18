@@ -1,0 +1,211 @@
+---
+# Phase 5 : vérifier que le cluster est dans l'état voulu. Ne modifie rien (sauf un secret de
+# test, supprimé ensuite). "ok" d'une tâche ne prouve pas que le résultat est le bon : ici on
+# interroge le cluster et on compare avec nos décisions (assert).
+# À lancer depuis kube-1 :   ansible-playbook -i inventories/ssh verify.yml
+#   --tags network   ajoute un test de ping entre pods de deux machines (télécharge busybox)
+# Le contrôle de l'EFS (dernier play) tourne sur les 3 machines, hors Kubernetes.
+
+- name: Vérifier l'état du cluster
+  hosts: control_plane
+  become: true
+  gather_facts: false
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  vars:
+    verify_expected_nodes: "{{ groups['k8s_cluster'] | length }}"
+
+  tasks:
+    # --- Nœuds ---
+    # jsonpath : on demande à kubectl exactement les champs voulus, au lieu de filtrer du JSON.
+    - name: Lire l'état Ready de chaque nœud
+      ansible.builtin.command: >-
+        kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}={.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}'
+      register: verify_nodes
+      changed_when: false
+
+    - name: Tous les nœuds sont enregistrés et Ready
+      ansible.builtin.assert:
+        that:
+          - verify_nodes.stdout_lines | length == verify_expected_nodes | int
+          - verify_nodes.stdout_lines | reject('match', '^.+=True$') | list | length == 0
+        success_msg: "{{ verify_expected_nodes }} nœuds Ready : {{ verify_nodes.stdout_lines | join(', ') }}"
+        fail_msg: "Il devrait y avoir {{ verify_expected_nodes }} nœuds, tous Ready : {{ verify_nodes.stdout_lines }}"
+
+    - name: Lire les taints de tous les nœuds
+      ansible.builtin.command: kubectl get nodes -o jsonpath='{.items[*].spec.taints[*].key}'
+      register: verify_taints
+      changed_when: false
+
+    - name: "Aucun taint control-plane (décision 7 : kube-1 est aussi worker)"
+      ansible.builtin.assert:
+        that:
+          - "'node-role.kubernetes.io/control-plane' not in verify_taints.stdout"
+        success_msg: "Taints présents : {{ verify_taints.stdout | default('aucun', true) }}"
+        fail_msg: Un nœud porte encore le taint control-plane
+
+    # --- Pods ---
+    - name: Lire la phase de tous les pods
+      ansible.builtin.command: kubectl get pods -A -o jsonpath='{.items[*].status.phase}'
+      register: verify_pods
+      changed_when: false
+
+    - name: Tous les pods sont Running ou Succeeded
+      ansible.builtin.assert:
+        that:
+          - verify_pods.stdout.split() | reject('in', ['Running', 'Succeeded']) | list | length == 0
+        success_msg: "{{ verify_pods.stdout.split() | length }} pods, aucun en erreur ou en attente"
+        fail_msg: "Des pods ne sont pas Running (kubectl get pods -A pour les voir)"
+
+    # --- Réseau (Calico) ---
+    - name: Lire le pool d'adresses de Calico
+      ansible.builtin.command: kubectl get ippools.projectcalico.org default-ipv4-ippool -o json
+      register: verify_pool_raw
+      changed_when: false
+
+    - name: Le pool correspond aux décisions 9 et 10
+      ansible.builtin.assert:
+        that:
+          - (verify_pool_raw.stdout | from_json).spec.cidr == pod_cidr
+          - (verify_pool_raw.stdout | from_json).spec.vxlanMode == 'Always'
+          - (verify_pool_raw.stdout | from_json).spec.ipipMode == 'Never'
+        success_msg: "Pool {{ pod_cidr }} en VXLAN permanent, IPIP désactivé"
+        fail_msg: Le pool Calico ne correspond pas à pod_cidr / VXLAN
+
+    # --- Chiffrement des secrets dans etcd (décision 13) ---
+    # On écrit un secret de test, on lit sa valeur BRUTE dans etcd, puis on le supprime.
+    - name: Prouver que les secrets sont chiffrés dans etcd
+      block:
+        - name: Créer un secret de test
+          ansible.builtin.command: kubectl create secret generic verify-chiffrement --from-literal=mot=valeur-en-clair
+          changed_when: false
+
+        # La valeur chiffrée est binaire : Ansible refuse une sortie qui n'est pas de l'UTF-8
+        # valide. "tr -cd" ne garde que les caractères imprimables (préfixe lisible conservé).
+        - name: Lire sa valeur brute dans etcd
+          ansible.builtin.shell: |
+            set -o pipefail
+            kubectl -n kube-system exec etcd-{{ groups['control_plane'][0] }} -- etcdctl \
+              --endpoints=https://127.0.0.1:2379 \
+              --cacert=/etc/kubernetes/pki/etcd/ca.crt \
+              --cert=/etc/kubernetes/pki/etcd/server.crt \
+              --key=/etc/kubernetes/pki/etcd/server.key \
+              get /registry/secrets/default/verify-chiffrement --print-value-only | tr -cd '[:print:]'
+          args:
+            executable: /bin/bash
+          register: verify_etcd_raw
+          changed_when: false
+
+        - name: La valeur est chiffrée (préfixe secretbox) et sans texte en clair
+          ansible.builtin.assert:
+            that:
+              - "'k8s:enc:secretbox' in verify_etcd_raw.stdout"
+              - "'valeur-en-clair' not in verify_etcd_raw.stdout"
+            success_msg: Les secrets sont chiffrés avec secretbox dans etcd
+            fail_msg: Le secret est stocké en clair dans etcd
+      always:
+        - name: Supprimer le secret de test
+          ansible.builtin.command: kubectl delete secret verify-chiffrement --ignore-not-found
+          changed_when: false
+
+    # --- Certificats : informatif, valables 1 an (décision 2.10) ---
+    - name: Lire l'expiration des certificats
+      ansible.builtin.command: kubeadm certs check-expiration
+      register: verify_certs
+      changed_when: false
+
+    - name: Afficher l'expiration des certificats
+      ansible.builtin.debug:
+        msg: "{{ verify_certs.stdout_lines | select('match', '^(admin|apiserver |CERTIFICATE|etcd-server)') | list }}"
+
+    # --- Test réseau entre pods de deux machines (uniquement avec --tags network) ---
+    - name: Tester le réseau entre pods de deux machines
+      tags: [network, never]
+      block:
+        - name: Créer deux pods de test sur deux nœuds différents
+          ansible.builtin.command: >-
+            kubectl run {{ item.pod }} --image=busybox:1.36 --restart=Never
+            --overrides='{"spec":{"nodeName":"{{ item.node }}"}}' -- sleep 300
+          loop:
+            - { pod: verify-net-a, node: "{{ groups['workers'][0] }}" }
+            - { pod: verify-net-b, node: "{{ groups['workers'][1] }}" }
+          changed_when: false
+
+        - name: Attendre qu'ils soient prêts
+          ansible.builtin.command: kubectl wait --for=condition=Ready pod/verify-net-a pod/verify-net-b --timeout=180s
+          changed_when: false
+
+        - name: Lire l'IP du second pod
+          ansible.builtin.command: kubectl get pod verify-net-b -o jsonpath='{.status.podIP}'
+          register: verify_ip_b
+          changed_when: false
+
+        - name: Faire un ping de pod à pod entre deux machines
+          ansible.builtin.command: kubectl exec verify-net-a -- ping -c 3 -W 3 {{ verify_ip_b.stdout }}
+          changed_when: false
+
+        - name: Résoudre un nom du cluster depuis un pod (DNS)
+          ansible.builtin.command: kubectl exec verify-net-a -- nslookup kubernetes.default.svc.{{ cluster_domain }}
+          changed_when: false
+      always:
+        - name: Supprimer les pods de test
+          ansible.builtin.command: kubectl delete pod verify-net-a verify-net-b --ignore-not-found --now
+          changed_when: false
+          tags: [network, never]
+
+# --- EFS partagé (/mnt/efs, décision 14) : monté sur les 3 machines ET réellement partagé ---
+- name: Vérifier l'EFS partagé
+  hosts: k8s_cluster
+  become: true
+  gather_facts: false
+  vars:
+    verify_efs_path: /mnt/efs
+    verify_efs_marker: "{{ verify_efs_path }}/.verify-partage"
+
+  tasks:
+    - name: Lire le type de système de fichiers monté sur l'EFS
+      ansible.builtin.command: findmnt --noheadings --output FSTYPE --target {{ verify_efs_path }}
+      register: verify_efs_fstype
+      changed_when: false
+
+    - name: L'EFS est monté en NFS sur chaque machine
+      ansible.builtin.assert:
+        that:
+          - verify_efs_fstype.stdout is match('^nfs')
+        success_msg: "{{ verify_efs_path }} monté en {{ verify_efs_fstype.stdout }}"
+        fail_msg: "{{ verify_efs_path }} n'est pas un montage NFS (type lu : {{ verify_efs_fstype.stdout }})"
+
+    # Un fichier écrit depuis le premier nœud doit être visible depuis les autres :
+    # c'est ce qui prouve que le stockage est partagé (et pas un dossier local).
+    - name: Prouver que l'EFS est partagé entre les machines
+      block:
+        - name: Écrire un fichier témoin depuis le premier nœud
+          ansible.builtin.copy:
+            content: "{{ inventory_hostname }}\n"
+            dest: "{{ verify_efs_marker }}"
+            mode: "0644"
+          when: inventory_hostname == groups['k8s_cluster'][0]
+          changed_when: false
+
+        # Stratégie linéaire (défaut) : la lecture ne démarre qu'une fois l'écriture finie partout.
+        - name: Lire le fichier témoin depuis chaque machine
+          ansible.builtin.command: cat {{ verify_efs_marker }}
+          register: verify_efs_read
+          changed_when: false
+          retries: 5
+          delay: 2
+          until: verify_efs_read.rc == 0
+
+        - name: Chaque machine voit le fichier du premier nœud
+          ansible.builtin.assert:
+            that:
+              - verify_efs_read.stdout == groups['k8s_cluster'][0]
+            success_msg: "Fichier témoin de {{ groups['k8s_cluster'][0] }} lu depuis {{ inventory_hostname }}"
+            fail_msg: "{{ inventory_hostname }} ne voit pas le fichier écrit par {{ groups['k8s_cluster'][0] }} : l'EFS n'est pas partagé"
+      always:
+        - name: Supprimer le fichier témoin
+          ansible.builtin.file:
+            path: "{{ verify_efs_marker }}"
+            state: absent
+          run_once: true
+          changed_when: false

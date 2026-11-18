@@ -1,0 +1,16 @@
+---
+# Rôle kubelet_config : réservations de ressources du kubelet, propres à chaque nœud.
+# kubeadm enregistre la config du kubelet dans un ConfigMap COMMUN au cluster : les workers
+# y récupéreraient les valeurs de kube-1. Un patch local par nœud évite cela.
+
+- name: Créer le dossier des patchs kubeadm
+  ansible.builtin.file:
+    path: "{{ kubelet_patches_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Écrire le patch de configuration du kubelet de ce nœud
+  ansible.builtin.template:
+    src: kubeletconfiguration+merge.yaml.j2
+    dest: "{{ kubelet_patches_dir }}/kubeletconfiguration+merge.yaml"
+    mode: "0644"

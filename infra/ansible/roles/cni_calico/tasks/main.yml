@@ -1,0 +1,95 @@
+---
+# Rôle cni_calico : le réseau des pods (Calico, installé par l'opérateur Tigera).
+# Tourne sur kube-1 seulement. Trois étapes : CRD, opérateur, puis la ressource Installation.
+# Les manifestes ne sont appliqués que s'ils ont changé (fichier-témoin) : un deuxième passage
+# affiche changed=0.
+
+- name: Créer le dossier des manifestes Calico
+  ansible.builtin.file:
+    path: "{{ cni_calico_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Télécharger les manifestes Calico {{ calico_version }}
+  ansible.builtin.get_url:
+    url: "{{ cni_calico_base_url }}/{{ item }}"
+    dest: "{{ cni_calico_dir }}/{{ item }}"
+    mode: "0644"
+    timeout: 120
+  loop:
+    - "{{ cni_calico_crd_file | trim }}"
+    - tigera-operator.yaml
+  retries: 3
+  delay: 5
+  register: cni_calico_download
+  until: cni_calico_download is succeeded
+
+- name: Écrire la ressource Installation de Calico
+  ansible.builtin.template:
+    src: installation.yaml.j2
+    dest: "{{ cni_calico_dir }}/installation.yaml"
+    mode: "0644"
+
+# Idempotence : "kubectl apply --server-side" affiche "serverside-applied" même quand rien ne
+# change, donc on ne peut pas s'en servir pour savoir s'il y a eu un changement. On garde à la
+# place un fichier-témoin contenant l'empreinte des manifestes du dernier apply réussi.
+- name: Calculer l'empreinte des manifestes voulus
+  ansible.builtin.stat:
+    path: "{{ cni_calico_dir }}/{{ item }}"
+    checksum_algorithm: sha256
+  loop: "{{ [cni_calico_crd_file | trim, 'tigera-operator.yaml', 'installation.yaml'] }}"
+  register: cni_calico_stats
+
+- name: Lire l'empreinte du dernier apply réussi
+  ansible.builtin.command: cat {{ cni_calico_dir }}/.applied
+  register: cni_calico_applied
+  failed_when: false
+  changed_when: false
+
+- name: Appliquer le réseau si les manifestes ont changé
+  when: cni_calico_applied.stdout != cni_calico_desired
+  vars:
+    cni_calico_desired: "{{ cni_calico_stats.results | map(attribute='stat.checksum') | join(' ') }}"
+  environment:
+    KUBECONFIG: "{{ cni_calico_kubeconfig }}"
+  block:
+    # --server-side : les CRD de Calico sont trop volumineuses pour un "apply" classique
+    # (l'annotation de suivi dépasse la limite).
+    - name: Appliquer les CRD de Calico
+      ansible.builtin.command: >-
+        kubectl apply --server-side --force-conflicts -f {{ cni_calico_dir }}/{{ cni_calico_crd_file | trim }}
+
+    - name: Appliquer l'opérateur Tigera
+      ansible.builtin.command: >-
+        kubectl apply --server-side --force-conflicts -f {{ cni_calico_dir }}/tigera-operator.yaml
+
+    # Le type "Installation" est créé par l'opérateur : on attend qu'il soit enregistré.
+    - name: Attendre que le type Installation soit disponible
+      ansible.builtin.command: kubectl wait --for=condition=Established crd/installations.operator.tigera.io --timeout=120s
+
+    - name: Appliquer la ressource Installation (le réseau voulu)
+      ansible.builtin.command: >-
+        kubectl apply --server-side --force-conflicts -f {{ cni_calico_dir }}/installation.yaml
+
+    # Le témoin n'est écrit qu'après un apply réussi : un échec au milieu sera rejoué.
+    - name: Mémoriser l'empreinte des manifestes appliqués
+      ansible.builtin.copy:
+        content: "{{ cni_calico_desired }}"
+        dest: "{{ cni_calico_dir }}/.applied"
+        mode: "0644"
+
+- name: Attendre que Calico soit disponible (tigerastatus)
+  ansible.builtin.command: kubectl get tigerastatus calico -o jsonpath='{.status.conditions[?(@.type=="Available")].status}'
+  environment:
+    KUBECONFIG: "{{ cni_calico_kubeconfig }}"
+  register: cni_calico_status
+  until: cni_calico_status.stdout == 'True'
+  retries: 60
+  delay: 10
+  changed_when: false
+
+- name: Attendre que tous les nœuds soient Ready
+  ansible.builtin.command: kubectl wait --for=condition=Ready node --all --timeout=300s
+  environment:
+    KUBECONFIG: "{{ cni_calico_kubeconfig }}"
+  changed_when: false

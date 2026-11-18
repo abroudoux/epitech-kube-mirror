@@ -1,0 +1,25 @@
+---
+# Bootstrap : rend kube-1 capable de lancer Ansible sur tout le cluster, en SSH.
+#
+# À lancer depuis le Mac, par SSM (le SSH n'existe pas encore) :
+#   export OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES
+#   ansible-playbook -i inventories/ssm bootstrap.yml
+
+- name: Préparer kube-1 comme machine de contrôle
+  hosts: control_plane
+  become: true
+  roles:
+    - ansible_control_node
+
+# La clé publique de kube-1 (produite par le play précédent) est déposée partout.
+# Tout le cluster, kube-1 compris : l'inventaire ssh joint aussi kube-1 par SSH.
+- name: Autoriser la clé de kube-1 sur toutes les machines
+  hosts: k8s_cluster
+  become: false
+  gather_facts: false   # inutile ici : gagne ~1 min par run (SSM)
+  tasks:
+    - name: Ajouter la clé publique de kube-1 dans authorized_keys
+      ansible.posix.authorized_key:
+        user: "{{ ansible_user }}"
+        key: "{{ hostvars[groups['control_plane'][0]].ansible_control_node_public_key }}"
+        state: present

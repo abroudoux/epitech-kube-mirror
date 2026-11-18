@@ -1,0 +1,72 @@
+---
+# Rôle join_cluster : un worker rejoint le cluster avec "kubeadm join".
+# Tourne sur kube-2 et kube-3. Le token et l'empreinte de la CA viennent de kube-1
+# (delegate_to), ne sont jamais stockés et expirent vite.
+
+# kubeadm join ne peut s'exécuter qu'une fois : kubelet.conf n'existe qu'après un join réussi.
+- name: Vérifier si ce nœud a déjà rejoint le cluster
+  ansible.builtin.stat:
+    path: "{{ join_cluster_marker }}"
+  register: join_cluster_joined
+
+- name: Rejoindre le cluster
+  when: not join_cluster_joined.stat.exists
+  block:
+    # --- Ce que seul kube-1 sait : delegate_to exécute la tâche sur kube-1 ---
+    - name: Créer un token de jonction sur kube-1
+      ansible.builtin.command: kubeadm token create --ttl {{ join_cluster_token_ttl }}
+      delegate_to: "{{ join_cluster_control_plane }}"
+      register: join_cluster_token
+      changed_when: true
+      no_log: true
+
+    # Empreinte de la CA : le worker s'en sert pour vérifier qu'il parle au bon cluster.
+    - name: Calculer l'empreinte de la CA sur kube-1
+      ansible.builtin.shell: |
+        set -o pipefail
+        openssl x509 -pubkey -in /etc/kubernetes/pki/ca.crt \
+          | openssl rsa -pubin -outform der 2>/dev/null \
+          | openssl dgst -sha256 -hex | sed 's/^.* //'
+      args:
+        executable: /bin/bash
+      delegate_to: "{{ join_cluster_control_plane }}"
+      register: join_cluster_ca_hash
+      changed_when: false
+
+    # --- Ce qui se passe sur le worker ---
+    - name: Écrire la configuration du join (contient le token)
+      ansible.builtin.template:
+        src: join-config.yaml.j2
+        dest: "{{ join_cluster_config }}"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    - name: Joindre le cluster (kubeadm join)
+      ansible.builtin.command: kubeadm join --config {{ join_cluster_config }}
+      register: join_cluster_result
+
+    # Le token ne sert qu'une fois : on le révoque sur kube-1 sans attendre son expiration.
+    - name: Révoquer le token de jonction sur kube-1
+      ansible.builtin.command: kubeadm token delete {{ join_cluster_token.stdout | trim }}
+      delegate_to: "{{ join_cluster_control_plane }}"
+      changed_when: true
+      no_log: true
+
+  # always : s'exécute même si le join a échoué, pour ne pas laisser le token sur le disque.
+  always:
+    - name: Supprimer la configuration du join (elle contient le token)
+      ansible.builtin.file:
+        path: "{{ join_cluster_config }}"
+        state: absent
+
+# Le nœud est Ready seulement quand Calico sera installé : on vérifie juste qu'il est enregistré.
+- name: Vérifier que le nœud est enregistré dans le cluster
+  ansible.builtin.command: kubectl --kubeconfig /etc/kubernetes/admin.conf get node {{ inventory_hostname }}
+  delegate_to: "{{ join_cluster_control_plane }}"
+  register: join_cluster_registered
+  until: join_cluster_registered.rc == 0
+  retries: 12
+  delay: 5
+  changed_when: false
