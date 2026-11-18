@@ -24,7 +24,16 @@ calico_encapsulation: VXLAN
 
 # --- OIDC (décision 12) ---
 oidc_issuer_url: https://dex.51-21-34-129.sslip.io
-# oidc_client_id : à fixer avant le déploiement de dex.
+# Client OIDC (audience du jeton) : doit être IDENTIQUE à celui configuré dans dex.
+# Valeur PROVISOIRE à fixer avant le déploiement de dex ; le fichier est rechargé à chaud
+# par l'API, donc la changer plus tard ne demande pas de réinstaller.
+oidc_client_id: kubernetes
+# Le nom de l'utilisateur est l'e-mail ; ses groupes viennent du claim "groups".
+oidc_username_claim: email
+oidc_groups_claim: groups
+
+# --- Patchs kubeadm propres à chaque nœud (rôles kubelet_config et control_plane) ---
+kubelet_patches_dir: /etc/kubernetes/patches
 
 # --- Réservations de ressources du kubelet (défaut validé, valeurs à discuter) ---
 # Machines : 2 vCPU, ~3,8 Gio de RAM.

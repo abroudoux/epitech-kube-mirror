@@ -4,3 +4,4 @@
 # Se lance depuis kube-1 (voir launch_install.yml pour le faire depuis le Mac).
 
 - import_playbook: prepare_nodes.yml        # phase 1 : OS, containerd, paquets, kubelet
+- import_playbook: init_control_plane.yml   # phase 2 : kubeadm init sur kube-1

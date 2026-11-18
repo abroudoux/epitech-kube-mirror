@@ -1,0 +1,9 @@
+# Valeurs par défaut du rôle control_plane (kube-1).
+control_plane_kubeadm_config: /etc/kubernetes/kubeadm-config.yaml
+# Dossiers montés dans le conteneur de l'API (elle ne voit que ce qu'on lui monte).
+control_plane_encryption_dir: /etc/kubernetes/encryption
+control_plane_auth_dir: /etc/kubernetes/authentication
+control_plane_encryption_config: "{{ control_plane_encryption_dir }}/encryption-config.yaml"
+control_plane_auth_config: "{{ control_plane_auth_dir }}/authentication-config.yaml"
+# Nom de la clé dans le fichier de chiffrement (utile pour une rotation future).
+control_plane_encryption_key_name: key1

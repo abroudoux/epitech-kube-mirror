@@ -153,6 +153,23 @@ Suivre en direct : `task connect` puis `tmux attach -t cluster` (quitter avec `C
 `site.yml` importe les phases (`prepare_nodes.yml`, `init_control_plane.yml`...) : chacune reste
 lançable seule.
 
+## Phase 2 : créer le cluster (`init_control_plane.yml`)
+
+Rôle `control_plane`, sur kube-1 seulement. Tout passe par `kubeadm-config.yaml`, généré depuis
+nos variables : adresse de l'API (`10.0.0.56:6443`), plages réseau, `certSANs`, plage NodePort
+`80-32767`, **aucun taint**, patch kubelet. Deux fichiers lus par l'API, montés dans son
+conteneur avec `extraVolumes` : `EncryptionConfiguration` (clé secretbox du vault, droits `0600`,
+`no_log`) et `AuthenticationConfiguration` (OIDC dex, rechargé à chaud par l'API).
+
+- `kubeadm init` n'est jouable qu'une fois : la tâche porte `creates: /etc/kubernetes/admin.conf`.
+- Tag `config` : `--tags config` écrit les fichiers sans lancer `kubeadm init` ; on peut alors
+  valider avec `kubeadm config validate` puis `kubeadm init --dry-run` (aucune modification).
+- Vérifié après `init` : kube-1 `NotReady` (normal sans CNI), coredns `Pending`, API `/readyz` ok,
+  `allocatable` = capacité - réservations, secrets chiffrés dans etcd (`k8s:enc:secretbox:v1:key1`).
+- Sans dex, l'API journalise « connection refused » toutes les 10 s vers l'issuer : sans
+  conséquence, l'authentification OIDC s'active seule quand dex répond.
+- `oidc_client_id` est provisoire (`kubernetes`) : à fixer, identique côté dex, avant son déploiement.
+
 ## Avancement
 
 - [x] 1. Squelette
@@ -163,3 +180,5 @@ lançable seule.
 - [x] 6. Rôle containerd
 - [x] 7. Rôle kubernetes_packages
 - [x] 8. Rôle kubelet_config (réservations du kubelet par nœud)
+- [x] 9. Lanceur depuis le Mac (task install)
+- [x] 10. Rôle control_plane (kubeadm init)

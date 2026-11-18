@@ -1,0 +1,16 @@
+# Généré par Ansible. Authentification OIDC via dex (décision 12).
+# L'API recharge ce fichier à chaud quand il change.
+apiVersion: apiserver.config.k8s.io/v1
+kind: AuthenticationConfiguration
+jwt:
+  - issuer:
+      url: {{ oidc_issuer_url }}
+      audiences:
+        - {{ oidc_client_id }}
+    claimMappings:
+      username:
+        claim: {{ oidc_username_claim }}
+        prefix: ""
+      groups:
+        claim: {{ oidc_groups_claim }}
+        prefix: ""
