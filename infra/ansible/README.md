@@ -203,7 +203,9 @@ Contrôle l'état **réel** du cluster avec des `assert`, car un `ok` d'Ansible 
 tâche a fait ce qu'on lui demandait, pas que le résultat est le bon : 3 nœuds `Ready`, aucun taint
 control-plane (décision 7), aucun pod en erreur, pool Calico conforme (décisions 9 et 10), secrets
 chiffrés dans etcd (secret de test créé puis supprimé, valeur brute lue avec `etcdctl`), et
-l'expiration des certificats. `--tags network` ajoute un ping entre pods de deux machines et un
+l'expiration des certificats. Un second play contrôle l'**EFS** (décision 14) sur les 3 machines :
+`/mnt/efs` est un montage NFS, et un fichier écrit depuis kube-1 est lisible depuis kube-2 et kube-3
+(preuve que le stockage est partagé ; le fichier est supprimé ensuite). `--tags network` ajoute un ping entre pods de deux machines et un
 test DNS. À lancer seul : `task install PLAYBOOK=verify.yml`, ou depuis kube-1
 `ansible-playbook -i inventories/ssh verify.yml --tags all,network`.
 
