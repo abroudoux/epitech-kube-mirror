@@ -4,6 +4,7 @@
 # interroge le cluster et on compare avec nos décisions (assert).
 # À lancer depuis kube-1 :   ansible-playbook -i inventories/ssh verify.yml
 #   --tags network   ajoute un test de ping entre pods de deux machines (télécharge busybox)
+# Le contrôle de l'EFS (dernier play) tourne sur les 3 machines, hors Kubernetes.
 
 - name: Vérifier l'état du cluster
   hosts: control_plane
@@ -151,3 +152,60 @@
           ansible.builtin.command: kubectl delete pod verify-net-a verify-net-b --ignore-not-found --now
           changed_when: false
           tags: [network, never]
+
+# --- EFS partagé (/mnt/efs, décision 14) : monté sur les 3 machines ET réellement partagé ---
+- name: Vérifier l'EFS partagé
+  hosts: k8s_cluster
+  become: true
+  gather_facts: false
+  vars:
+    verify_efs_path: /mnt/efs
+    verify_efs_marker: "{{ verify_efs_path }}/.verify-partage"
+
+  tasks:
+    - name: Lire le type de système de fichiers monté sur l'EFS
+      ansible.builtin.command: findmnt --noheadings --output FSTYPE --target {{ verify_efs_path }}
+      register: verify_efs_fstype
+      changed_when: false
+
+    - name: L'EFS est monté en NFS sur chaque machine
+      ansible.builtin.assert:
+        that:
+          - verify_efs_fstype.stdout is match('^nfs')
+        success_msg: "{{ verify_efs_path }} monté en {{ verify_efs_fstype.stdout }}"
+        fail_msg: "{{ verify_efs_path }} n'est pas un montage NFS (type lu : {{ verify_efs_fstype.stdout }})"
+
+    # Un fichier écrit depuis le premier nœud doit être visible depuis les autres :
+    # c'est ce qui prouve que le stockage est partagé (et pas un dossier local).
+    - name: Prouver que l'EFS est partagé entre les machines
+      block:
+        - name: Écrire un fichier témoin depuis le premier nœud
+          ansible.builtin.copy:
+            content: "{{ inventory_hostname }}\n"
+            dest: "{{ verify_efs_marker }}"
+            mode: "0644"
+          when: inventory_hostname == groups['k8s_cluster'][0]
+          changed_when: false
+
+        # Stratégie linéaire (défaut) : la lecture ne démarre qu'une fois l'écriture finie partout.
+        - name: Lire le fichier témoin depuis chaque machine
+          ansible.builtin.command: cat {{ verify_efs_marker }}
+          register: verify_efs_read
+          changed_when: false
+          retries: 5
+          delay: 2
+          until: verify_efs_read.rc == 0
+
+        - name: Chaque machine voit le fichier du premier nœud
+          ansible.builtin.assert:
+            that:
+              - verify_efs_read.stdout == groups['k8s_cluster'][0]
+            success_msg: "Fichier témoin de {{ groups['k8s_cluster'][0] }} lu depuis {{ inventory_hostname }}"
+            fail_msg: "{{ inventory_hostname }} ne voit pas le fichier écrit par {{ groups['k8s_cluster'][0] }} : l'EFS n'est pas partagé"
+      always:
+        - name: Supprimer le fichier témoin
+          ansible.builtin.file:
+            path: "{{ verify_efs_marker }}"
+            state: absent
+          run_once: true
+          changed_when: false
