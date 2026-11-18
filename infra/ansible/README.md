@@ -197,6 +197,16 @@ variables (`pod_cidr`, `calico_encapsulation`). Trois points à retenir :
 Vérifié : nœuds `Ready`, plus de taint, pool `10.244.0.0/16` en VXLAN, ping 0 % de perte entre un
 pod sur kube-2 et un pod sur kube-3, DNS et sortie Internet depuis un pod.
 
+## Phase 5 : vérifier (`verify.yml`)
+
+Contrôle l'état **réel** du cluster avec des `assert`, car un `ok` d'Ansible dit seulement que la
+tâche a fait ce qu'on lui demandait, pas que le résultat est le bon : 3 nœuds `Ready`, aucun taint
+control-plane (décision 7), aucun pod en erreur, pool Calico conforme (décisions 9 et 10), secrets
+chiffrés dans etcd (secret de test créé puis supprimé, valeur brute lue avec `etcdctl`), et
+l'expiration des certificats. `--tags network` ajoute un ping entre pods de deux machines et un
+test DNS. À lancer seul : `task install PLAYBOOK=verify.yml`, ou depuis kube-1
+`ansible-playbook -i inventories/ssh verify.yml --tags all,network`.
+
 ## Avancement
 
 - [x] 1. Squelette
@@ -211,3 +221,4 @@ pod sur kube-2 et un pod sur kube-3, DNS et sortie Internet depuis un pod.
 - [x] 10. Rôle control_plane (kubeadm init)
 - [x] 11. Rôle join_cluster (kubeadm join des workers)
 - [x] 12. Rôle cni_calico (réseau des pods)
+- [x] 13. verify.yml (contrôle de l'état final)
