@@ -207,6 +207,22 @@ l'expiration des certificats. `--tags network` ajoute un ping entre pods de deux
 test DNS. À lancer seul : `task install PLAYBOOK=verify.yml`, ou depuis kube-1
 `ansible-playbook -i inventories/ssh verify.yml --tags all,network`.
 
+## Repartir de zéro (`task reset`)
+
+```bash
+task reset      # DÉTRUIT le cluster (demande confirmation), puis :
+task install    # le reconstruit entièrement
+```
+
+`reset_cluster.yml` (rôle `cluster_reset`) remet les 3 machines dans l'état d'**avant `kubeadm init`** :
+les paquets, containerd et la préparation de l'OS restent (longs à refaire). Il refuse de tourner
+sans `-e confirm_reset=yes` (que `task reset` ajoute après une question). `kubeadm reset` ne fait que
+le minimum : il laisse la configuration CNI (`/etc/cni/net.d`), les règles iptables de kube-proxy et
+Calico, `~/.kube` (identifiants administrateur) et tout ce que nos rôles ont posé. Le rôle nettoie
+tout cela, dont le **fichier-témoin de Calico** : s'il survivait, la réinstallation sauterait Calico.
+Il se termine par un `assert` qui vérifie que chaque nœud est réellement vierge (plus de
+certificats, de conteneurs ni de ports Kubernetes). Rejouable : sur un nœud vierge, rien ne change.
+
 ## Avancement
 
 - [x] 1. Squelette

@@ -13,13 +13,14 @@
   gather_facts: false      # inutile ici, et ~1 min de gagnée par SSM
   vars:
     install_playbook: site.yml
+    install_extra_args: ""      # ex. -e confirm_reset=yes (voir task reset)
     install_session: cluster
     install_project_dir: "/home/{{ ansible_user }}/ansible"
     install_log: "/home/{{ ansible_user }}/install.log"
     # pipefail + PIPESTATUS : "| tee" masquerait sinon le code de retour d'Ansible.
     install_cmd: >-
       cd {{ install_project_dir }} &&
-      /home/{{ ansible_user }}/ansible-venv/bin/ansible-playbook -i inventories/ssh {{ install_playbook }} 2>&1 | tee {{ install_log }};
+      /home/{{ ansible_user }}/ansible-venv/bin/ansible-playbook -i inventories/ssh {{ install_playbook }} {{ install_extra_args }} 2>&1 | tee {{ install_log }};
       echo "=== fin du run {{ install_playbook }} (code ${PIPESTATUS[0]}) ===" | tee -a {{ install_log }}
 
   tasks:

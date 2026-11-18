@@ -1,0 +1,25 @@
+---
+# DÉTRUIT le cluster : remet les 3 machines dans l'état d'avant "kubeadm init".
+# Données d'etcd, certificats, clé de chiffrement, réseau Calico : tout est supprimé.
+# Les paquets, containerd et la préparation de l'OS restent : on peut relancer l'installation.
+#
+#   task reset       puis       task install
+#
+# Garde-fou : refuse de s'exécuter sans -e confirm_reset=yes (la tâche "task reset" l'ajoute,
+# après une question de confirmation).
+
+- name: Remettre les nœuds à zéro
+  hosts: k8s_cluster
+  become: true
+  gather_facts: false
+  pre_tasks:
+    - name: Refuser sans confirmation explicite
+      ansible.builtin.assert:
+        that:
+          - confirm_reset | default('non') == 'yes'
+        fail_msg: >-
+          Ce playbook DÉTRUIT le cluster. Pour confirmer : task reset
+          (ou ansible-playbook ... reset_cluster.yml -e confirm_reset=yes)
+      run_once: true
+  roles:
+    - cluster_reset

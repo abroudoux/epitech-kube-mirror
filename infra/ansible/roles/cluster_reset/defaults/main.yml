@@ -1,0 +1,17 @@
+# Valeurs par défaut du rôle cluster_reset.
+# Si l'un de ces chemins existe, le nœud porte les traces d'un cluster.
+cluster_reset_traces:
+  - /etc/kubernetes/kubelet.conf
+  - /etc/kubernetes/admin.conf
+  - /etc/kubernetes/pki
+  - /var/lib/etcd
+# Ce que kubeadm reset NE nettoie PAS et que nos rôles ont créé ou laissé.
+cluster_reset_leftovers:
+  - /etc/kubernetes/kubeadm-config.yaml
+  - /etc/kubernetes/join-config.yaml
+  - /etc/kubernetes/encryption        # clé secretbox
+  - /etc/kubernetes/authentication
+  - /etc/kubernetes/calico            # contient le fichier-témoin .applied (voir plus bas)
+  - /var/lib/cni
+  - /var/lib/calico
+  - "/home/{{ ansible_user }}/.kube"  # identifiants administrateur

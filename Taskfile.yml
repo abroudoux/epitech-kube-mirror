@@ -43,6 +43,20 @@ tasks:
     cmds:
       - ansible -i inventories/ssm kube-1 -m command -a "tail -n {{.LINES}} /home/ssm-user/install.log"
 
+  reset:
+    desc: DÉTRUIT le cluster et remet les 3 machines dans l'état d'avant kubeadm init (puis task install)
+    prompt: Cette commande DÉTRUIT le cluster Kubernetes (etcd, certificats, réseau Calico). Continuer ?
+    dir: infra/ansible
+    env:
+      OBJC_DISABLE_INITIALIZE_FORK_SAFETY: "YES"
+      AWS_PROFILE: "{{.AWS_PROFILE}}"
+    cmds:
+      - task: sync
+      - >-
+        ansible-playbook -i inventories/ssm launch_install.yml
+        -e install_playbook=reset_cluster.yml
+        -e '{"install_extra_args": "-e confirm_reset=yes"}'
+
   connect:
     desc: Ouvre une session SSM sur un nœud Kubernetes
     vars:
