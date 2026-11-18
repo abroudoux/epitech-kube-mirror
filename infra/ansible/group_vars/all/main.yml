@@ -19,7 +19,8 @@ service_cidr: 10.96.0.0/12
 cluster_domain: cluster.local
 # Plage élargie pour que Traefik écoute sur les ports 80 et 443.
 service_node_port_range: 80-32767
-calico_version: "v3.31.0"   # à vérifier au commit du rôle Calico
+# Calico 3.33 teste Kubernetes 1.35, 1.36 et 1.37 (documentation Tigera, vérifiée).
+calico_version: "v3.33.1"
 calico_encapsulation: VXLAN
 
 # --- OIDC (décision 12) ---

@@ -1,0 +1,11 @@
+---
+# Phase 4 de l'installation : le réseau des pods (Calico).
+# À lancer depuis kube-1, en SSH, APRÈS join_workers.yml :
+#   cd ~/ansible
+#   ~/ansible-venv/bin/ansible-playbook -i inventories/ssh install_cni.yml
+
+- name: Installer le réseau des pods (Calico)
+  hosts: control_plane
+  become: true
+  roles:
+    - cni_calico

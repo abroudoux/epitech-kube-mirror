@@ -6,3 +6,4 @@
 - import_playbook: prepare_nodes.yml        # phase 1 : OS, containerd, paquets, kubelet
 - import_playbook: init_control_plane.yml   # phase 2 : kubeadm init sur kube-1
 - import_playbook: join_workers.yml          # phase 3 : kube-2 et kube-3 rejoignent
+- import_playbook: install_cni.yml           # phase 4 : Calico, les nœuds deviennent Ready

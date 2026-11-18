@@ -180,6 +180,23 @@ jamais stocké : durée de vie 1 h, fichier de config supprimé même en cas d'�
 (`caCertHashes`), pas par `unsafeSkipCAVerification`. Garde d'idempotence : `kubelet.conf` existe.
 Après le join les nœuds sont `NotReady` jusqu'à l'installation de Calico.
 
+## Phase 4 : le réseau des pods (`install_cni.yml`)
+
+Rôle `cni_calico`, sur kube-1 : Calico **3.33.1** (la version qui teste Kubernetes 1.36), installé
+par l'opérateur Tigera : CRD, opérateur, puis une ressource `Installation` générée depuis nos
+variables (`pod_cidr`, `calico_encapsulation`). Trois points à retenir :
+
+- **VXLAN en permanence** : le mode par défaut `VXLANCrossSubnet` n'encapsule pas entre machines
+  d'un même sous-réseau, et AWS (source/dest check) jetterait le trafic.
+- **Seule la ressource `Installation`** est déployée : le fichier officiel ajoute APIServer, Goldmane
+  et Whisker (observabilité), du gaspillage de RAM sur des machines de 4 Go.
+- **Idempotence par fichier-témoin** (`/etc/kubernetes/calico/<version>/.applied`, empreinte des
+  manifestes) : `kubectl apply --server-side` affiche « serverside-applied » même sans changement, et
+  `kubectl diff` échoue sur un namespace pas encore créé. Rejouer ne change donc rien (`changed=0`).
+
+Vérifié : nœuds `Ready`, plus de taint, pool `10.244.0.0/16` en VXLAN, ping 0 % de perte entre un
+pod sur kube-2 et un pod sur kube-3, DNS et sortie Internet depuis un pod.
+
 ## Avancement
 
 - [x] 1. Squelette
@@ -193,3 +210,4 @@ Après le join les nœuds sont `NotReady` jusqu'à l'installation de Calico.
 - [x] 9. Lanceur depuis le Mac (task install)
 - [x] 10. Rôle control_plane (kubeadm init)
 - [x] 11. Rôle join_cluster (kubeadm join des workers)
+- [x] 12. Rôle cni_calico (réseau des pods)
