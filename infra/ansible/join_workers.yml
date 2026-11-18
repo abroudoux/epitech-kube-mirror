@@ -1,0 +1,11 @@
+---
+# Phase 3 de l'installation : les workers rejoignent le cluster (kubeadm join).
+# À lancer depuis kube-1, en SSH, APRÈS init_control_plane.yml :
+#   cd ~/ansible
+#   ~/ansible-venv/bin/ansible-playbook -i inventories/ssh join_workers.yml
+
+- name: Joindre les workers au cluster
+  hosts: workers
+  become: true
+  roles:
+    - join_cluster

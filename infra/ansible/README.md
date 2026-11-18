@@ -170,6 +170,16 @@ conteneur avec `extraVolumes` : `EncryptionConfiguration` (clé secretbox du vau
   conséquence, l'authentification OIDC s'active seule quand dex répond.
 - `oidc_client_id` est provisoire (`kubernetes`) : à fixer, identique côté dex, avant son déploiement.
 
+## Phase 3 : les workers rejoignent (`join_workers.yml`)
+
+Rôle `join_cluster`, sur kube-2 et kube-3. Le token et l'empreinte de la CA sont obtenus **sur
+kube-1** avec `delegate_to`, puis passent au worker par un `JoinConfiguration` (nécessaire pour
+`patches.directory` : chaque worker applique ses propres réservations kubelet). Le token n'est
+jamais stocké : durée de vie 1 h, fichier de config supprimé même en cas d'échec (`block` +
+`always`), token révoqué après le join. Le worker vérifie le cluster par l'empreinte de la CA
+(`caCertHashes`), pas par `unsafeSkipCAVerification`. Garde d'idempotence : `kubelet.conf` existe.
+Après le join les nœuds sont `NotReady` jusqu'à l'installation de Calico.
+
 ## Avancement
 
 - [x] 1. Squelette
@@ -182,3 +192,4 @@ conteneur avec `extraVolumes` : `EncryptionConfiguration` (clé secretbox du vau
 - [x] 8. Rôle kubelet_config (réservations du kubelet par nœud)
 - [x] 9. Lanceur depuis le Mac (task install)
 - [x] 10. Rôle control_plane (kubeadm init)
+- [x] 11. Rôle join_cluster (kubeadm join des workers)
