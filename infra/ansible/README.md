@@ -137,6 +137,22 @@ Rôle `kubelet_config` (4e rôle de `prepare_nodes.yml`) : écrit sur chaque nœ
 du kubelet dans un ConfigMap **commun au cluster**, que les workers récupèrent en rejoignant ; sans
 patch, ils hériteraient des valeurs de kube-1. Le patch lit les variables de **chaque** machine.
 
+## Lancer l'installation depuis le Mac (`task install`)
+
+```bash
+task install                                   # site.yml : toutes les phases, dans l'ordre
+task install PLAYBOOK=init_control_plane.yml   # une seule phase
+task install-log                               # fin du journal (LINES=80 pour plus)
+```
+
+`task install` fait un `sync` du code, puis `launch_install.yml` démarre le playbook dans une
+session **tmux `cluster` sur kube-1** (en SSH, rapide) et rend la main : le run continue même
+si le Mac ou la session SSM s'arrête. Le journal est `~/install.log` sur kube-1, et sa dernière
+ligne donne le code de fin (`code 0` = réussi). Une seconde installation en parallèle est refusée.
+Suivre en direct : `task connect` puis `tmux attach -t cluster` (quitter avec `Ctrl-b d`).
+`site.yml` importe les phases (`prepare_nodes.yml`, `init_control_plane.yml`...) : chacune reste
+lançable seule.
+
 ## Avancement
 
 - [x] 1. Squelette

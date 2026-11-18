@@ -16,6 +16,7 @@
 - name: Autoriser la clé de kube-1 sur toutes les machines
   hosts: k8s_cluster
   become: false
+  gather_facts: false   # inutile ici : gagne ~1 min par run (SSM)
   tasks:
     - name: Ajouter la clé publique de kube-1 dans authorized_keys
       ansible.posix.authorized_key:

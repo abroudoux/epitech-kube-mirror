@@ -1,0 +1,61 @@
+---
+# Lance l'installation SUR kube-1, dans tmux, depuis le Mac (par SSM).
+# Le run continue sur kube-1 même si ta session SSM ou ton Mac s'arrête.
+#
+#   task install                                   # site.yml : toutes les phases
+#   task install PLAYBOOK=init_control_plane.yml   # une seule phase
+#   task install-log                               # voir où en est le run
+#
+# Ce playbook ne fait QUE lancer : il rend la main tout de suite.
+
+- name: Lancer l'installation dans tmux sur kube-1
+  hosts: control_plane
+  gather_facts: false      # inutile ici, et ~1 min de gagnée par SSM
+  vars:
+    install_playbook: site.yml
+    install_session: cluster
+    install_project_dir: "/home/{{ ansible_user }}/ansible"
+    install_log: "/home/{{ ansible_user }}/install.log"
+    # pipefail + PIPESTATUS : "| tee" masquerait sinon le code de retour d'Ansible.
+    install_cmd: >-
+      cd {{ install_project_dir }} &&
+      /home/{{ ansible_user }}/ansible-venv/bin/ansible-playbook -i inventories/ssh {{ install_playbook }} 2>&1 | tee {{ install_log }};
+      echo "=== fin du run {{ install_playbook }} (code ${PIPESTATUS[0]}) ===" | tee -a {{ install_log }}
+
+  tasks:
+    - name: Chercher une installation déjà en cours
+      ansible.builtin.command: tmux has-session -t {{ install_session }}
+      register: install_running
+      changed_when: false
+      failed_when: false
+
+    - name: Refuser de lancer une deuxième installation en parallèle
+      ansible.builtin.fail:
+        msg: >-
+          Une installation tourne déjà dans la session tmux "{{ install_session }}" sur kube-1.
+          Voir où elle en est : task install-log.
+      when: install_running.rc == 0
+
+    # argv évite tout découpage de la ligne par le shell ; quote protège la commande envoyée à bash.
+    - name: Démarrer l'installation dans une session tmux détachée
+      ansible.builtin.command:
+        argv:
+          - tmux
+          - new-session
+          - -d
+          - -s
+          - "{{ install_session }}"
+          - "bash -c {{ ('set -o pipefail; ' ~ install_cmd) | quote }}"
+
+    - name: Laisser démarrer le run
+      ansible.builtin.pause:
+        seconds: 8
+
+    - name: Lire les premières lignes du journal
+      ansible.builtin.command: tail -n 6 {{ install_log }}
+      register: install_head
+      changed_when: false
+
+    - name: Confirmer le lancement
+      ansible.builtin.debug:
+        msg: "{{ install_head.stdout_lines }}"

@@ -20,6 +20,29 @@ tasks:
     cmds:
       - ansible-playbook -i inventories/ssm bootstrap.yml --tags sync
 
+  install:
+    desc: Lance l'installation sur kube-1 (dans tmux) depuis le Mac. PLAYBOOK=... pour une seule phase
+    dir: infra/ansible
+    vars:
+      PLAYBOOK: '{{.PLAYBOOK | default "site.yml"}}'
+    env:
+      OBJC_DISABLE_INITIALIZE_FORK_SAFETY: "YES"
+      AWS_PROFILE: "{{.AWS_PROFILE}}"
+    cmds:
+      - task: sync
+      - ansible-playbook -i inventories/ssm launch_install.yml -e install_playbook={{.PLAYBOOK}}
+
+  install-log:
+    desc: Affiche la fin du journal de l'installation sur kube-1 (LINES=40 par défaut)
+    dir: infra/ansible
+    vars:
+      LINES: '{{.LINES | default "40"}}'
+    env:
+      OBJC_DISABLE_INITIALIZE_FORK_SAFETY: "YES"
+      AWS_PROFILE: "{{.AWS_PROFILE}}"
+    cmds:
+      - ansible -i inventories/ssm kube-1 -m command -a "tail -n {{.LINES}} /home/ssm-user/install.log"
+
   connect:
     desc: Ouvre une session SSM sur un nœud Kubernetes
     vars:
