@@ -252,8 +252,12 @@ sans `-e confirm_reset=yes` (que `task reset` ajoute après une question). `kube
 le minimum : il laisse la configuration CNI (`/etc/cni/net.d`), les règles iptables de kube-proxy et
 Calico, `~/.kube` (identifiants administrateur) et tout ce que nos rôles ont posé. Le rôle nettoie
 tout cela, dont le **fichier-témoin de Calico** : s'il survivait, la réinstallation sauterait Calico.
+`kubeadm reset` laisse aussi les dossiers `/etc/kubernetes/pki` et `/var/lib/etcd` (vides), les pods
+et conteneurs arrêtés dans containerd, et des règles iptables dans **toutes** les tables (Calico
+écrit jusque dans `raw`), en IPv4 comme en IPv6 : le rôle supprime tout cela aussi.
 Il se termine par un `assert` qui vérifie que chaque nœud est réellement vierge (plus de
-certificats, de conteneurs ni de ports Kubernetes). Rejouable : sur un nœud vierge, rien ne change.
+certificats, de pods, de conteneurs même arrêtés, de règles iptables `KUBE-*`/`cali-*` ni de ports
+Kubernetes). Rejouable : sur un nœud vierge, rien ne change.
 
 ## Avancement
 

@@ -15,3 +15,15 @@ cluster_reset_leftovers:
   - /var/lib/cni
   - /var/lib/calico
   - "/home/{{ ansible_user }}/.kube"  # identifiants administrateur
+  - /root/.kube                       # cache de kubectl lancé en root
+  # kubeadm reset VIDE ces deux dossiers mais les laisse en place : on les supprime pour que le
+  # contrôle final (et la détection au prochain passage) les voie absents.
+  - /etc/kubernetes/pki
+  - /var/lib/etcd
+
+# Tables iptables nettoyées (IPv4 et IPv6). Calico écrit aussi dans "raw".
+cluster_reset_iptables_tables:
+  - filter
+  - nat
+  - mangle
+  - raw
