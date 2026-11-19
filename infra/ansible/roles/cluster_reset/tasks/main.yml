@@ -1,7 +1,7 @@
 ---
 # Rôle cluster_reset : remet un nœud dans l'état d'AVANT "kubeadm init" / "kubeadm join".
 # Les paquets, containerd, le kernel et le patch du kubelet restent (ce sont les phases
-# prepare_nodes, longues à refaire). Rejouable : sur un nœud déjà vierge, il ne change rien.
+# 1_prepare_nodes, longues à refaire). Rejouable : sur un nœud déjà vierge, il ne change rien.
 #
 # "kubeadm reset" ne fait que le minimum. Il LAISSE la configuration CNI, les règles iptables,
 # ~/.kube et tout ce que nos rôles ont posé : il faut nettoyer ces restes nous-mêmes.
@@ -67,7 +67,7 @@
   when: cluster_reset_iptables.stdout is search('KUBE-|cali-')
 
 # Efface l'état en mémoire de containerd (CNI) et s'assure que le kubelet est arrêté mais activé
-# (même état qu'après prepare_nodes : il redémarrera avec kubeadm init / join).
+# (même état qu'après 1_prepare_nodes : il redémarrera avec kubeadm init / join).
 - name: Redémarrer containerd
   ansible.builtin.service:
     name: containerd

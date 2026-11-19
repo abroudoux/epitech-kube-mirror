@@ -33,10 +33,10 @@ tasks:
       OBJC_DISABLE_INITIALIZE_FORK_SAFETY: "YES"
       AWS_PROFILE: "{{.AWS_PROFILE}}"
     cmds:
-      - ansible-playbook -i inventories/ssm bootstrap.yml --tags sync
+      - ansible-playbook -i inventories/ssm playbooks/bootstrap.yml --tags sync
 
   install:
-    desc: Lance l'installation sur kube-1 (dans tmux) depuis le Mac. PLAYBOOK=... pour une seule phase
+    desc: Lance l'installation sur kube-1 (dans tmux) depuis le Mac. PLAYBOOK=2_init_control_plane.yml pour une seule phase
     dir: infra/ansible
     vars:
       PLAYBOOK: '{{.PLAYBOOK | default "site.yml"}}'
@@ -45,7 +45,7 @@ tasks:
       AWS_PROFILE: "{{.AWS_PROFILE}}"
     cmds:
       - task: sync
-      - ansible-playbook -i inventories/ssm launch_install.yml -e install_playbook={{.PLAYBOOK}}
+      - ansible-playbook -i inventories/ssm playbooks/launch.yml -e install_playbook={{.PLAYBOOK}}
 
   install-log:
     desc: Affiche la fin du journal de l'installation sur kube-1 (LINES=40 par défaut)
@@ -68,8 +68,8 @@ tasks:
     cmds:
       - task: sync
       - >-
-        ansible-playbook -i inventories/ssm launch_install.yml
-        -e install_playbook=reset_cluster.yml
+        ansible-playbook -i inventories/ssm playbooks/launch.yml
+        -e install_playbook=reset.yml
         -e '{"install_extra_args": "-e confirm_reset=yes"}'
 
   connect:

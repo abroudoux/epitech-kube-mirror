@@ -3,7 +3,7 @@
 # Le run continue sur kube-1 même si ta session SSM ou ton Mac s'arrête.
 #
 #   task install                                   # site.yml : toutes les phases
-#   task install PLAYBOOK=init_control_plane.yml   # une seule phase
+#   task install PLAYBOOK=2_init_control_plane.yml  # une seule phase
 #   task install-log                               # voir où en est le run
 #
 # Ce playbook ne fait QUE lancer : il rend la main tout de suite.
@@ -20,7 +20,7 @@
     # pipefail + PIPESTATUS : "| tee" masquerait sinon le code de retour d'Ansible.
     install_cmd: >-
       cd {{ install_project_dir }} &&
-      /home/{{ ansible_user }}/ansible-venv/bin/ansible-playbook -i inventories/ssh {{ install_playbook }} {{ install_extra_args }} 2>&1 | tee {{ install_log }};
+      /home/{{ ansible_user }}/ansible-venv/bin/ansible-playbook -i inventories/ssh playbooks/{{ install_playbook }} {{ install_extra_args }} 2>&1 | tee {{ install_log }};
       echo "=== fin du run {{ install_playbook }} (code ${PIPESTATUS[0]}) ===" | tee -a {{ install_log }}
 
   tasks:

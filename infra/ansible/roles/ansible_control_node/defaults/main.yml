@@ -1,5 +1,7 @@
 # Valeurs par défaut du rôle ansible_control_node (les plus faibles : tout les écrase).
 ansible_control_node_home: /home/ssm-user
+# Dossier du projet sur le Mac (infra/ansible/) : les playbooks sont dans son sous-dossier playbooks/.
+ansible_control_node_source_dir: "{{ playbook_dir | dirname }}"
 ansible_control_node_project_dir: "{{ ansible_control_node_home }}/ansible"
 # Venv dédié : l'ancien ~/venv (tests manuels) contient le paquet "ansible" qui impose ansible-core 2.19.
 ansible_control_node_venv: "{{ ansible_control_node_home }}/ansible-venv"

@@ -3,7 +3,7 @@
 #
 # À lancer depuis le Mac, par SSM (le SSH n'existe pas encore) :
 #   export OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES
-#   ansible-playbook -i inventories/ssm bootstrap.yml
+#   ansible-playbook -i inventories/ssm playbooks/bootstrap.yml
 
 - name: Préparer kube-1 comme machine de contrôle
   hosts: control_plane
