@@ -83,6 +83,19 @@ ansible-playbook -i inventories/ssm bootstrap.yml
 - Vérifier ensuite depuis kube-1 :
   `cd ~/ansible && ~/ansible-venv/bin/ansible -i inventories/ssh k8s_cluster -m ping`
 
+## Démarrer les VMs AWS (`task start`)
+
+Les 3 machines sont éteintes chaque soir. Avant tout le reste :
+
+```bash
+task login     # si la session AWS a expiré
+task start     # démarre kube-1, kube-2 et kube-3, attend qu'elles soient prêtes (2-3 min)
+task status    # état et IP publique des 3 machines
+```
+
+Les IP publiques de kube-2 et kube-3 changent à chaque démarrage (celle de kube-1 est stable),
+mais cela ne gêne pas : Ansible passe par les IDs d'instance (SSM) et les IP privées.
+
 ## Envoyer le code sur kube-1 (`task sync`)
 
 On écrit le code sur le Mac, mais on lance l'installation depuis kube-1 : il faut donc

@@ -4,12 +4,27 @@ vars:
   AWS_PROFILE: '{{.AWS_PROFILE | default "kubequest"}}'
   AWS_REGION: '{{.AWS_REGION | default "eu-north-1"}}'
   NODE: '{{.NODE | default "kube-1"}}'
+  # Les 3 VMs (kube-1, kube-2, kube-3), éteintes chaque soir.
+  INSTANCE_IDS: i-020d7cbfd7d0c1232 i-0f4d53ef42139ad6a i-0ffe3e1672f7a85f5
 
 tasks:
   login:
     desc: Renouvelle la session AWS IAM Identity Center
     cmds:
       - aws sso login --profile "{{.AWS_PROFILE}}"
+
+  start:
+    desc: Démarre les 3 VMs AWS et attend qu'elles soient prêtes (à faire après chaque extinction)
+    cmds:
+      - aws ec2 start-instances --profile "{{.AWS_PROFILE}}" --region "{{.AWS_REGION}}" --instance-ids {{.INSTANCE_IDS}} --output table --query "StartingInstances[].[InstanceId,PreviousState.Name,CurrentState.Name]"
+      - echo "Attente du démarrage complet (2-3 min)..."
+      - aws ec2 wait instance-status-ok --profile "{{.AWS_PROFILE}}" --region "{{.AWS_REGION}}" --instance-ids {{.INSTANCE_IDS}}
+      - task: status
+
+  status:
+    desc: Affiche l'état et l'IP publique des 3 VMs AWS
+    cmds:
+      - aws ec2 describe-instances --profile "{{.AWS_PROFILE}}" --region "{{.AWS_REGION}}" --instance-ids {{.INSTANCE_IDS}} --output table --query "Reservations[].Instances[].[Tags[?Key=='Name']|[0].Value,InstanceId,State.Name,PublicIpAddress]"
 
   sync:
     desc: Envoie le code Ansible du Mac vers kube-1 (à faire après chaque modification)
