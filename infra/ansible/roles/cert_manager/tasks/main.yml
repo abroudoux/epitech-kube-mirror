@@ -47,3 +47,27 @@
     KUBECONFIG: "{{ cert_manager_kubeconfig }}"
   when: cert_manager_needs_install | bool
   changed_when: true
+
+# --- ClusterIssuers Let's Encrypt (staging et prod) ---
+- name: Écrire les ClusterIssuers Let's Encrypt
+  ansible.builtin.template:
+    src: cluster-issuers.yaml.j2
+    dest: "{{ cert_manager_dir }}/cluster-issuers.yaml"
+    mode: "0644"
+
+# kubectl apply affiche "... unchanged" pour chaque objet qui n'a pas changé.
+- name: Appliquer les ClusterIssuers
+  ansible.builtin.command: kubectl apply -f {{ cert_manager_dir }}/cluster-issuers.yaml
+  environment:
+    KUBECONFIG: "{{ cert_manager_kubeconfig }}"
+  register: cert_manager_issuers_apply
+  changed_when: cert_manager_issuers_apply.stdout_lines | reject('search', ' unchanged$') | list | length > 0
+
+# Ready = le compte ACME est enregistré chez Let's Encrypt (premier contact réel).
+- name: Attendre que les ClusterIssuers soient prêts
+  ansible.builtin.command: >-
+    kubectl wait clusterissuer {{ cert_manager_issuers | map(attribute='name') | join(' ') }}
+    --for=condition=Ready --timeout=120s
+  environment:
+    KUBECONFIG: "{{ cert_manager_kubeconfig }}"
+  changed_when: false

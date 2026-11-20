@@ -14,3 +14,13 @@ cert_manager_resources:
     memory: 64Mi
   limits:
     memory: 192Mi
+
+# ClusterIssuers Let's Encrypt (validation HTTP-01 par Traefik). Un Ingress choisit le sien avec
+# l'annotation cert-manager.io/cluster-issuer: letsencrypt-staging (tests) ou letsencrypt-prod.
+# Pas d'e-mail : facultatif, et cert-manager renouvelle seul les certificats.
+cert_manager_ingress_class: traefik
+cert_manager_issuers:
+  - name: letsencrypt-staging    # certificats NON reconnus par les navigateurs, limites larges
+    server: https://acme-staging-v02.api.letsencrypt.org/directory
+  - name: letsencrypt-prod       # vrais certificats, limites strictes : tester en staging d'abord
+    server: https://acme-v02.api.letsencrypt.org/directory
