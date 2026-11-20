@@ -17,7 +17,7 @@ Dans `playbooks/` :
 
 ```
 playbooks/
-├── site.yml                  installation complète : enchaîne les 4 phases + verify (task install)
+├── site.yml                  installation complète : enchaîne les 5 phases + verify (task install)
 ├── verify.yml                contrôle l'état réel du cluster
 ├── reset.yml                 DÉTRUIT le cluster (task reset), volontairement hors de site.yml
 ├── bootstrap.yml             prépare kube-1 comme machine de contrôle (task sync)
@@ -26,6 +26,7 @@ playbooks/
 ├── 2_init_control_plane.yml  phase 2 : kubeadm init sur kube-1
 ├── 3_join_workers.yml        phase 3 : kube-2 et kube-3 rejoignent
 ├── 4_install_cni.yml         phase 4 : Calico
+├── 5_ingress.yml             phase 5 : Traefik (entrée HTTP/HTTPS sur 80/443)
 ├── group_vars/  host_vars/   variables
 ```
 
@@ -233,12 +234,38 @@ variables (`pod_cidr`, `calico_encapsulation`). Trois points à retenir :
 Vérifié : nœuds `Ready`, plus de taint, pool `10.244.0.0/16` en VXLAN, ping 0 % de perte entre un
 pod sur kube-2 et un pod sur kube-3, DNS et sortie Internet depuis un pod.
 
-## Phase 5 : vérifier (`playbooks/verify.yml`)
+## Phase 5 : l'entrée HTTP/HTTPS (`5_ingress.yml`)
+
+Rôle `traefik`, sur kube-1 : l'**Ingress controller** Traefik, installé avec son chart officiel par
+`helm` (version figée : `traefik_chart_version` dans `playbooks/group_vars/all/main.yml`, le chart
+42.4.1 installe Traefik v3.7.19). Il reçoit tout le trafic HTTP/HTTPS et l'envoie vers la bonne
+application selon le nom de domaine demandé (ressources `Ingress`).
+
+```
+Navigateur ── http://<app>.51-21-34-129.sslip.io ──▶ kube-1:80 (security group AWS)
+  ──▶ Service traefik (NodePort 80 / 443, décision 11) ──▶ pod Traefik (n'importe quel nœud)
+  ──▶ Ingress « ce nom → ce Service » ──▶ pods de l'application
+```
+
+- Les valeurs du chart sont écrites dans `/etc/kubernetes/traefik/values.yaml` (modèle
+  `roles/traefik/templates/values.yaml.j2`) : Service en **NodePort 80 et 443**, 1 réplique,
+  petites ressources, Traefik **IngressClass par défaut** (un Ingress sans classe passe par lui).
+  Le dashboard de Traefik n'est pas exposé.
+- `helm upgrade --install --wait` n'est lancé que si les valeurs, la version du chart ou l'état de
+  la release ont changé : sinon `helm upgrade` créerait une révision à chaque passage. Un deuxième
+  passage affiche donc `changed=0`.
+- Le rôle se termine par un `assert` sur les ports du Service (`web=80`, `websecure=443`).
+- sslip.io : un nom qui contient une IP (`whoami.51-21-34-129.sslip.io`) est résolu vers cette
+  IP, sans DNS à gérer. Sans application déclarée, Traefik répond **404** : c'est normal.
+- Voir l'état : `helm list -A` et `kubectl -n traefik get pods,svc` (sur kube-1, en root).
+
+## Phase 6 : vérifier (`playbooks/verify.yml`)
 
 Contrôle l'état **réel** du cluster avec des `assert`, car un `ok` d'Ansible dit seulement que la
 tâche a fait ce qu'on lui demandait, pas que le résultat est le bon : 3 nœuds `Ready`, aucun taint
 control-plane (décision 7), aucun pod en erreur, pool Calico conforme (décisions 9 et 10), secrets
-chiffrés dans etcd (secret de test créé puis supprimé, valeur brute lue avec `etcdctl`), et
+chiffrés dans etcd (secret de test créé puis supprimé, valeur brute lue avec `etcdctl`), Traefik qui
+répond 404 sur le port 80 de kube-1 (l'entrée HTTP fonctionne), et
 l'expiration des certificats. Un second play contrôle l'**EFS** (décision 14) sur les 3 machines :
 `/mnt/efs` est un montage NFS, et un fichier écrit depuis kube-1 est lisible depuis kube-2 et kube-3
 (preuve que le stockage est partagé ; le fichier est supprimé ensuite). `--tags network` ajoute un ping entre pods de deux machines et un
@@ -280,3 +307,4 @@ Kubernetes). Rejouable : sur un nœud vierge, rien ne change.
 - [x] 11. Rôle join_cluster (kubeadm join des workers)
 - [x] 12. Rôle cni_calico (réseau des pods)
 - [x] 13. verify.yml (contrôle de l'état final)
+- [x] 14. helm (rôle kubernetes_packages) et rôle traefik (Ingress sur 80/443)

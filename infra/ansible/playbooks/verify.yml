@@ -1,5 +1,5 @@
 ---
-# Phase 5 : vérifier que le cluster est dans l'état voulu. Ne modifie rien (sauf un secret de
+# Phase 6 : vérifier que le cluster est dans l'état voulu. Ne modifie rien (sauf un secret de
 # test, supprimé ensuite). "ok" d'une tâche ne prouve pas que le résultat est le bon : ici on
 # interroge le cluster et on compare avec nos décisions (assert).
 # À lancer depuis kube-1 :   ansible-playbook -i inventories/ssh playbooks/verify.yml
@@ -71,6 +71,17 @@
           - (verify_pool_raw.stdout | from_json).spec.ipipMode == 'Never'
         success_msg: "Pool {{ pod_cidr }} en VXLAN permanent, IPIP désactivé"
         fail_msg: Le pool Calico ne correspond pas à pod_cidr / VXLAN
+
+    # --- Entrée HTTP (Traefik, décision 11) ---
+    # Sans application déclarée, Traefik répond 404 : c'est la preuve que la chaîne
+    # port 80 du nœud -> NodePort -> pod Traefik fonctionne.
+    - name: Traefik répond sur le port 80 de kube-1
+      ansible.builtin.uri:
+        url: "http://{{ node_ip }}/"
+        status_code: [404]
+        timeout: 10
+      register: verify_traefik
+      changed_when: false
 
     # --- Chiffrement des secrets dans etcd (décision 13) ---
     # On écrit un secret de test, on lit sa valeur BRUTE dans etcd, puis on le supprime.
