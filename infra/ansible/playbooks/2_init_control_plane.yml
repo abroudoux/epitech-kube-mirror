@@ -1,8 +1,8 @@
 ---
 # Phase 2 de l'installation : créer le cluster sur kube-1 (kubeadm init).
-# À lancer depuis kube-1, en SSH, APRÈS prepare_nodes.yml :
+# À lancer depuis kube-1, en SSH, APRÈS 1_prepare_nodes.yml :
 #   cd ~/ansible
-#   ~/ansible-venv/bin/ansible-playbook -i inventories/ssh init_control_plane.yml
+#   ~/ansible-venv/bin/ansible-playbook -i inventories/ssh playbooks/2_init_control_plane.yml
 
 - name: Initialiser le control plane
   hosts: control_plane

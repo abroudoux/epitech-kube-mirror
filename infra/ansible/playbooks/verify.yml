@@ -2,7 +2,7 @@
 # Phase 5 : vérifier que le cluster est dans l'état voulu. Ne modifie rien (sauf un secret de
 # test, supprimé ensuite). "ok" d'une tâche ne prouve pas que le résultat est le bon : ici on
 # interroge le cluster et on compare avec nos décisions (assert).
-# À lancer depuis kube-1 :   ansible-playbook -i inventories/ssh verify.yml
+# À lancer depuis kube-1 :   ansible-playbook -i inventories/ssh playbooks/verify.yml
 #   --tags network   ajoute un test de ping entre pods de deux machines (télécharge busybox)
 # Le contrôle de l'EFS (dernier play) tourne sur les 3 machines, hors Kubernetes.
 

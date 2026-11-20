@@ -19,7 +19,7 @@
           - confirm_reset | default('non') == 'yes'
         fail_msg: >-
           Ce playbook DÉTRUIT le cluster. Pour confirmer : task reset
-          (ou ansible-playbook ... reset_cluster.yml -e confirm_reset=yes)
+          (ou ansible-playbook ... playbooks/reset.yml -e confirm_reset=yes)
       run_once: true
   roles:
     - cluster_reset

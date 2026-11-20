@@ -1,2 +1,2 @@
 # Aucune valeur par défaut : kubelet_patches_dir est partagée avec le rôle control_plane
-# (et plus tard avec les workers), donc définie dans group_vars/all/main.yml.
+# (et plus tard avec les workers), donc définie dans playbooks/group_vars/all/main.yml.
