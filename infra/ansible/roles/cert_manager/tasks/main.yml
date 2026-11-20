@@ -1,0 +1,49 @@
+---
+# Rôle cert_manager : obtient et renouvelle les certificats TLS (Let's Encrypt), installé avec
+# le chart officiel par helm. Tourne sur kube-1 seulement (helm et le kubeconfig admin y sont).
+# Même méthode que le rôle traefik : helm n'est lancé que si quelque chose a changé.
+
+- name: Créer le dossier de cert-manager
+  ansible.builtin.file:
+    path: "{{ cert_manager_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Écrire les valeurs du chart cert-manager
+  ansible.builtin.template:
+    src: values.yaml.j2
+    dest: "{{ cert_manager_dir }}/values.yaml"
+    mode: "0644"
+  register: cert_manager_values
+
+- name: Lire la release cert-manager déjà installée
+  ansible.builtin.command: >-
+    helm list --namespace {{ cert_manager_namespace }} --filter '^{{ cert_manager_release }}$' --output json
+  environment:
+    KUBECONFIG: "{{ cert_manager_kubeconfig }}"
+  register: cert_manager_release_raw
+  changed_when: false
+
+# Exemple de sortie : [{"name":"cert-manager","chart":"cert-manager-v1.21.3","status":"deployed",...}]
+- name: Comparer avec la release voulue
+  ansible.builtin.set_fact:
+    cert_manager_needs_install: >-
+      {{ cert_manager_values is changed
+         or (cert_manager_release_raw.stdout | from_json | length == 0)
+         or (cert_manager_release_raw.stdout | from_json | first).chart != 'cert-manager-' ~ cert_manager_chart_version
+         or (cert_manager_release_raw.stdout | from_json | first).status != 'deployed' }}
+
+# --wait : attend que les 3 composants soient prêts (le webhook doit répondre avant qu'on
+# puisse créer des ClusterIssuer).
+- name: Installer ou mettre à jour cert-manager {{ cert_manager_chart_version }}
+  ansible.builtin.command: >-
+    helm upgrade --install {{ cert_manager_release }} cert-manager
+    --repo {{ cert_manager_chart_repo }}
+    --version {{ cert_manager_chart_version }}
+    --namespace {{ cert_manager_namespace }} --create-namespace
+    --values {{ cert_manager_dir }}/values.yaml
+    --wait --timeout 5m
+  environment:
+    KUBECONFIG: "{{ cert_manager_kubeconfig }}"
+  when: cert_manager_needs_install | bool
+  changed_when: true

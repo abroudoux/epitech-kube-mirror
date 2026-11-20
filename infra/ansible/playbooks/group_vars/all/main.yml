@@ -33,6 +33,10 @@ helm_checksum: "sha256:df31cb61680ef728f82c770e5280dd565617bee6b039d37e85c677288
 # Version du chart officiel (pas de Traefik lui-même) : le chart 42.4.1 installe Traefik v3.7.19.
 traefik_chart_version: "42.4.1"
 
+# --- cert-manager (certificats HTTPS Let's Encrypt) ---
+# La branche 1.21 est testée avec Kubernetes 1.33 à 1.36 (documentation cert-manager).
+cert_manager_chart_version: "v1.21.3"
+
 # --- OIDC (décision 12) ---
 oidc_issuer_url: https://dex.51-21-34-129.sslip.io
 # Client OIDC (audience du jeton) : doit être IDENTIQUE à celui configuré dans dex.

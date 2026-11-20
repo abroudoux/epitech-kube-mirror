@@ -1,0 +1,16 @@
+# Valeurs par défaut du rôle cert_manager. cert_manager_chart_version vient de
+# playbooks/group_vars/all/main.yml (avec les autres versions).
+cert_manager_namespace: cert-manager
+cert_manager_release: cert-manager
+# Dépôt du chart officiel : passé à "helm --repo", pas besoin de "helm repo add".
+cert_manager_chart_repo: https://charts.jetstack.io
+# Fichiers sur kube-1 (supprimés par le rôle cluster_reset).
+cert_manager_dir: /etc/kubernetes/cert-manager
+cert_manager_kubeconfig: /etc/kubernetes/admin.conf
+# Petites demandes de ressources : 3 composants (controller, webhook, cainjector).
+cert_manager_resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+  limits:
+    memory: 192Mi
