@@ -161,6 +161,12 @@ version mineure (`kubernetes_minor_version`), versions figées par `exclude` dan
 l'écrit puis le démarre. Pour monter en version : changer `kubernetes_minor_version` et
 `kubernetes_version` dans `playbooks/group_vars/all/main.yml`, control plane d'abord, workers ensuite.
 
+Le même rôle installe **`helm`** sur kube-1 seulement (comme `kubectl`) : il sert à installer les
+charts publiés (Traefik, cert-manager...). Il n'existe pas en paquet dnf : le rôle télécharge
+l'archive officielle ARM64 de `get.helm.sh`, vérifiée par sa somme SHA-256, et ne le fait que si
+la version installée diffère de `helm_version`. Pour changer de version : modifier `helm_version`
+**et** `helm_checksum` dans `playbooks/group_vars/all/main.yml`, puis relancer la phase 1.
+
 Rôle `kubelet_config` (4e rôle de `1_prepare_nodes.yml`) : écrit sur chaque nœud un patch kubeadm
 (`/etc/kubernetes/patches/kubeletconfiguration+merge.yaml`) avec ses réservations de ressources
 (`kubeReserved`, `systemReserved`, `evictionHard`). Pourquoi un patch : kubeadm enregistre la config

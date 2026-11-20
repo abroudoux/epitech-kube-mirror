@@ -23,6 +23,12 @@ service_node_port_range: 80-32767
 calico_version: "v3.33.1"
 calico_encapsulation: VXLAN
 
+# --- Helm (installe les charts publiés : Traefik, cert-manager...) ---
+# Pas de paquet dnf : archive officielle get.helm.sh, vérifiée par sa somme SHA-256.
+# Changer de version = changer les DEUX lignes (somme publiée dans <archive>.sha256sum).
+helm_version: "v4.3.2"
+helm_checksum: "sha256:df31cb61680ef728f82c770e5280dd565617bee6b039d37e85c677288be4bbb0"
+
 # --- OIDC (décision 12) ---
 oidc_issuer_url: https://dex.51-21-34-129.sslip.io
 # Client OIDC (audience du jeton) : doit être IDENTIQUE à celui configuré dans dex.
