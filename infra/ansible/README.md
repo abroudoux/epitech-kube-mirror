@@ -180,6 +180,7 @@ patch, ils hériteraient des valeurs de kube-1. Le patch lit les variables de **
 task install                                   # site.yml : toutes les phases, dans l'ordre
 task install PLAYBOOK=2_init_control_plane.yml # une seule phase
 task install-log                               # fin du journal (LINES=80 pour plus)
+task verify                                    # contrôle l'état du cluster et affiche le résumé
 ```
 
 `task install` fait un `sync` du code, puis `playbooks/launch.yml` démarre le playbook dans une
@@ -299,7 +300,8 @@ HTTP/HTTPS (port 80 redirigé vers HTTPS, port 443 qui répond, ClusterIssuers L
 l'expiration des certificats. Un second play contrôle l'**EFS** (décision 14) sur les 3 machines :
 `/mnt/efs` est un montage NFS, et un fichier écrit depuis kube-1 est lisible depuis kube-2 et kube-3
 (preuve que le stockage est partagé ; le fichier est supprimé ensuite). `--tags network` ajoute un ping entre pods de deux machines et un
-test DNS. À lancer seul : `task install PLAYBOOK=verify.yml`, ou depuis kube-1
+test DNS. À lancer seul : **`task verify`** (depuis le Mac : lance le contrôle, attend la fin et affiche le
+résumé des `assert`, ~3 min), ou depuis kube-1
 `ansible-playbook -i inventories/ssh playbooks/verify.yml --tags all,network`.
 
 ## Repartir de zéro (`task reset`)
