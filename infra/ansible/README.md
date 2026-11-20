@@ -26,7 +26,7 @@ playbooks/
 ├── 2_init_control_plane.yml  phase 2 : kubeadm init sur kube-1
 ├── 3_join_workers.yml        phase 3 : kube-2 et kube-3 rejoignent
 ├── 4_install_cni.yml         phase 4 : Calico
-├── 5_ingress.yml             phase 5 : Traefik (entrée HTTP/HTTPS sur 80/443)
+├── 5_ingress.yml             phase 5 : Traefik + cert-manager (entrée HTTP/HTTPS sur 80/443)
 ├── group_vars/  host_vars/   variables
 ```
 
@@ -255,17 +255,47 @@ Navigateur ── http://<app>.51-21-34-129.sslip.io ──▶ kube-1:80 (securi
   la release ont changé : sinon `helm upgrade` créerait une révision à chaque passage. Un deuxième
   passage affiche donc `changed=0`.
 - Le rôle se termine par un `assert` sur les ports du Service (`web=80`, `websecure=443`).
+- **Politique HTTP** : le port 80 redirige tout (301) vers HTTPS (redirection du point d'entrée
+  `web` vers `websecure`).
 - sslip.io : un nom qui contient une IP (`whoami.51-21-34-129.sslip.io`) est résolu vers cette
   IP, sans DNS à gérer. Sans application déclarée, Traefik répond **404** : c'est normal.
 - Voir l'état : `helm list -A` et `kubectl -n traefik get pods,svc` (sur kube-1, en root).
+
+Rôle `cert_manager`, sur kube-1 : **cert-manager** (chart officiel, `cert_manager_chart_version`,
+v1.21.3, testée avec Kubernetes 1.33 à 1.36) obtient et renouvelle seul les certificats HTTPS
+auprès de Let's Encrypt. Même méthode que Traefik pour helm ; les CRD sont installées par le chart
+et **gardées** si on le désinstalle (les supprimer effacerait tous les certificats).
+
+Le rôle crée deux **ClusterIssuers**, en validation **HTTP-01** par Traefik, sans e-mail :
+
+| ClusterIssuer | Certificats | Quand |
+|---|---|---|
+| `letsencrypt-staging` | non reconnus par les navigateurs, limites larges | pour mettre au point |
+| `letsencrypt-prod` | vrais certificats, limites strictes (5 identiques par semaine) | une fois que ça marche en staging |
+
+Pour qu'une application ait un certificat, son `Ingress` porte l'annotation de l'issuer et un bloc
+`tls` ; cert-manager crée le `Certificate`, passe le défi et range le certificat dans le Secret :
+
+```yaml
+metadata:
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod   # letsencrypt-staging pour tester
+spec:
+  tls:
+    - hosts: [whoami.51-21-34-129.sslip.io]
+      secretName: whoami-tls
+```
+
+Le défi HTTP-01 passe malgré la redirection vers HTTPS (Let's Encrypt la suit ; vérifié avec un
+certificat staging). Voir l'état : `kubectl get clusterissuer`, `kubectl get certificate -A`.
 
 ## Phase 6 : vérifier (`playbooks/verify.yml`)
 
 Contrôle l'état **réel** du cluster avec des `assert`, car un `ok` d'Ansible dit seulement que la
 tâche a fait ce qu'on lui demandait, pas que le résultat est le bon : 3 nœuds `Ready`, aucun taint
 control-plane (décision 7), aucun pod en erreur, pool Calico conforme (décisions 9 et 10), secrets
-chiffrés dans etcd (secret de test créé puis supprimé, valeur brute lue avec `etcdctl`), Traefik qui
-répond 404 sur le port 80 de kube-1 (l'entrée HTTP fonctionne), et
+chiffrés dans etcd (secret de test créé puis supprimé, valeur brute lue avec `etcdctl`), l'entrée
+HTTP/HTTPS (port 80 redirigé vers HTTPS, port 443 qui répond, ClusterIssuers Let's Encrypt prêts), et
 l'expiration des certificats. Un second play contrôle l'**EFS** (décision 14) sur les 3 machines :
 `/mnt/efs` est un montage NFS, et un fichier écrit depuis kube-1 est lisible depuis kube-2 et kube-3
 (preuve que le stockage est partagé ; le fichier est supprimé ensuite). `--tags network` ajoute un ping entre pods de deux machines et un
@@ -308,3 +338,4 @@ Kubernetes). Rejouable : sur un nœud vierge, rien ne change.
 - [x] 12. Rôle cni_calico (réseau des pods)
 - [x] 13. verify.yml (contrôle de l'état final)
 - [x] 14. helm (rôle kubernetes_packages) et rôle traefik (Ingress sur 80/443)
+- [x] 15. Rôle cert_manager (Let's Encrypt staging et prod), redirection HTTP vers HTTPS
