@@ -23,6 +23,20 @@ service_node_port_range: 80-32767
 calico_version: "v3.33.1"
 calico_encapsulation: VXLAN
 
+# --- Helm (installe les charts publiés : Traefik, cert-manager...) ---
+# Pas de paquet dnf : archive officielle get.helm.sh, vérifiée par sa somme SHA-256.
+# Changer de version = changer les DEUX lignes (somme publiée dans <archive>.sha256sum).
+helm_version: "v4.3.2"
+helm_checksum: "sha256:df31cb61680ef728f82c770e5280dd565617bee6b039d37e85c677288be4bbb0"
+
+# --- Traefik (décision 11 : Ingress sur les ports 80 et 443) ---
+# Version du chart officiel (pas de Traefik lui-même) : le chart 42.4.1 installe Traefik v3.7.19.
+traefik_chart_version: "42.4.1"
+
+# --- cert-manager (certificats HTTPS Let's Encrypt) ---
+# La branche 1.21 est testée avec Kubernetes 1.33 à 1.36 (documentation cert-manager).
+cert_manager_chart_version: "v1.21.3"
+
 # --- OIDC (décision 12) ---
 oidc_issuer_url: https://dex.51-21-34-129.sslip.io
 # Client OIDC (audience du jeton) : doit être IDENTIQUE à celui configuré dans dex.

@@ -9,3 +9,7 @@ kubernetes_locked_packages:
   - kubectl
   - cri-tools
   - kubernetes-cni
+# helm : la version (helm_version, helm_checksum) est dans playbooks/group_vars/all/main.yml.
+# Machines ARM64 : l'archive linux-arm64.
+kubernetes_packages_helm_arch: arm64
+kubernetes_packages_helm_bin: /usr/local/bin/helm

@@ -17,7 +17,7 @@ Dans `playbooks/` :
 
 ```
 playbooks/
-├── site.yml                  installation complète : enchaîne les 4 phases + verify (task install)
+├── site.yml                  installation complète : enchaîne les 5 phases + verify (task install)
 ├── verify.yml                contrôle l'état réel du cluster
 ├── reset.yml                 DÉTRUIT le cluster (task reset), volontairement hors de site.yml
 ├── bootstrap.yml             prépare kube-1 comme machine de contrôle (task sync)
@@ -26,6 +26,7 @@ playbooks/
 ├── 2_init_control_plane.yml  phase 2 : kubeadm init sur kube-1
 ├── 3_join_workers.yml        phase 3 : kube-2 et kube-3 rejoignent
 ├── 4_install_cni.yml         phase 4 : Calico
+├── 5_ingress.yml             phase 5 : Traefik + cert-manager (entrée HTTP/HTTPS sur 80/443)
 ├── group_vars/  host_vars/   variables
 ```
 
@@ -161,6 +162,12 @@ version mineure (`kubernetes_minor_version`), versions figées par `exclude` dan
 l'écrit puis le démarre. Pour monter en version : changer `kubernetes_minor_version` et
 `kubernetes_version` dans `playbooks/group_vars/all/main.yml`, control plane d'abord, workers ensuite.
 
+Le même rôle installe **`helm`** sur kube-1 seulement (comme `kubectl`) : il sert à installer les
+charts publiés (Traefik, cert-manager...). Il n'existe pas en paquet dnf : le rôle télécharge
+l'archive officielle ARM64 de `get.helm.sh`, vérifiée par sa somme SHA-256, et ne le fait que si
+la version installée diffère de `helm_version`. Pour changer de version : modifier `helm_version`
+**et** `helm_checksum` dans `playbooks/group_vars/all/main.yml`, puis relancer la phase 1.
+
 Rôle `kubelet_config` (4e rôle de `1_prepare_nodes.yml`) : écrit sur chaque nœud un patch kubeadm
 (`/etc/kubernetes/patches/kubeletconfiguration+merge.yaml`) avec ses réservations de ressources
 (`kubeReserved`, `systemReserved`, `evictionHard`). Pourquoi un patch : kubeadm enregistre la config
@@ -173,6 +180,7 @@ patch, ils hériteraient des valeurs de kube-1. Le patch lit les variables de **
 task install                                   # site.yml : toutes les phases, dans l'ordre
 task install PLAYBOOK=2_init_control_plane.yml # une seule phase
 task install-log                               # fin du journal (LINES=80 pour plus)
+task verify                                    # contrôle l'état du cluster et affiche le résumé
 ```
 
 `task install` fait un `sync` du code, puis `playbooks/launch.yml` démarre le playbook dans une
@@ -227,16 +235,73 @@ variables (`pod_cidr`, `calico_encapsulation`). Trois points à retenir :
 Vérifié : nœuds `Ready`, plus de taint, pool `10.244.0.0/16` en VXLAN, ping 0 % de perte entre un
 pod sur kube-2 et un pod sur kube-3, DNS et sortie Internet depuis un pod.
 
-## Phase 5 : vérifier (`playbooks/verify.yml`)
+## Phase 5 : l'entrée HTTP/HTTPS (`5_ingress.yml`)
+
+Rôle `traefik`, sur kube-1 : l'**Ingress controller** Traefik, installé avec son chart officiel par
+`helm` (version figée : `traefik_chart_version` dans `playbooks/group_vars/all/main.yml`, le chart
+42.4.1 installe Traefik v3.7.19). Il reçoit tout le trafic HTTP/HTTPS et l'envoie vers la bonne
+application selon le nom de domaine demandé (ressources `Ingress`).
+
+```
+Navigateur ── http://<app>.51-21-34-129.sslip.io ──▶ kube-1:80 (security group AWS)
+  ──▶ Service traefik (NodePort 80 / 443, décision 11) ──▶ pod Traefik (n'importe quel nœud)
+  ──▶ Ingress « ce nom → ce Service » ──▶ pods de l'application
+```
+
+- Les valeurs du chart sont écrites dans `/etc/kubernetes/traefik/values.yaml` (modèle
+  `roles/traefik/templates/values.yaml.j2`) : Service en **NodePort 80 et 443**, 1 réplique,
+  petites ressources, Traefik **IngressClass par défaut** (un Ingress sans classe passe par lui).
+  Le dashboard de Traefik n'est pas exposé.
+- `helm upgrade --install --wait` n'est lancé que si les valeurs, la version du chart ou l'état de
+  la release ont changé : sinon `helm upgrade` créerait une révision à chaque passage. Un deuxième
+  passage affiche donc `changed=0`.
+- Le rôle se termine par un `assert` sur les ports du Service (`web=80`, `websecure=443`).
+- **Politique HTTP** : le port 80 redirige tout (301) vers HTTPS (redirection du point d'entrée
+  `web` vers `websecure`).
+- sslip.io : un nom qui contient une IP (`whoami.51-21-34-129.sslip.io`) est résolu vers cette
+  IP, sans DNS à gérer. Sans application déclarée, Traefik répond **404** : c'est normal.
+- Voir l'état : `helm list -A` et `kubectl -n traefik get pods,svc` (sur kube-1, en root).
+
+Rôle `cert_manager`, sur kube-1 : **cert-manager** (chart officiel, `cert_manager_chart_version`,
+v1.21.3, testée avec Kubernetes 1.33 à 1.36) obtient et renouvelle seul les certificats HTTPS
+auprès de Let's Encrypt. Même méthode que Traefik pour helm ; les CRD sont installées par le chart
+et **gardées** si on le désinstalle (les supprimer effacerait tous les certificats).
+
+Le rôle crée deux **ClusterIssuers**, en validation **HTTP-01** par Traefik, sans e-mail :
+
+| ClusterIssuer | Certificats | Quand |
+|---|---|---|
+| `letsencrypt-staging` | non reconnus par les navigateurs, limites larges | pour mettre au point |
+| `letsencrypt-prod` | vrais certificats, limites strictes (5 identiques par semaine) | une fois que ça marche en staging |
+
+Pour qu'une application ait un certificat, son `Ingress` porte l'annotation de l'issuer et un bloc
+`tls` ; cert-manager crée le `Certificate`, passe le défi et range le certificat dans le Secret :
+
+```yaml
+metadata:
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod   # letsencrypt-staging pour tester
+spec:
+  tls:
+    - hosts: [whoami.51-21-34-129.sslip.io]
+      secretName: whoami-tls
+```
+
+Le défi HTTP-01 passe malgré la redirection vers HTTPS (Let's Encrypt la suit ; vérifié avec un
+certificat staging). Voir l'état : `kubectl get clusterissuer`, `kubectl get certificate -A`.
+
+## Phase 6 : vérifier (`playbooks/verify.yml`)
 
 Contrôle l'état **réel** du cluster avec des `assert`, car un `ok` d'Ansible dit seulement que la
 tâche a fait ce qu'on lui demandait, pas que le résultat est le bon : 3 nœuds `Ready`, aucun taint
 control-plane (décision 7), aucun pod en erreur, pool Calico conforme (décisions 9 et 10), secrets
-chiffrés dans etcd (secret de test créé puis supprimé, valeur brute lue avec `etcdctl`), et
+chiffrés dans etcd (secret de test créé puis supprimé, valeur brute lue avec `etcdctl`), l'entrée
+HTTP/HTTPS (port 80 redirigé vers HTTPS, port 443 qui répond, ClusterIssuers Let's Encrypt prêts), et
 l'expiration des certificats. Un second play contrôle l'**EFS** (décision 14) sur les 3 machines :
 `/mnt/efs` est un montage NFS, et un fichier écrit depuis kube-1 est lisible depuis kube-2 et kube-3
 (preuve que le stockage est partagé ; le fichier est supprimé ensuite). `--tags network` ajoute un ping entre pods de deux machines et un
-test DNS. À lancer seul : `task install PLAYBOOK=verify.yml`, ou depuis kube-1
+test DNS. À lancer seul : **`task verify`** (depuis le Mac : lance le contrôle, attend la fin et affiche le
+résumé des `assert`, ~3 min), ou depuis kube-1
 `ansible-playbook -i inventories/ssh playbooks/verify.yml --tags all,network`.
 
 ## Repartir de zéro (`task reset`)
@@ -274,3 +339,5 @@ Kubernetes). Rejouable : sur un nœud vierge, rien ne change.
 - [x] 11. Rôle join_cluster (kubeadm join des workers)
 - [x] 12. Rôle cni_calico (réseau des pods)
 - [x] 13. verify.yml (contrôle de l'état final)
+- [x] 14. helm (rôle kubernetes_packages) et rôle traefik (Ingress sur 80/443)
+- [x] 15. Rôle cert_manager (Let's Encrypt staging et prod), redirection HTTP vers HTTPS

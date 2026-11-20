@@ -1,5 +1,5 @@
 ---
-# Phase 5 : vérifier que le cluster est dans l'état voulu. Ne modifie rien (sauf un secret de
+# Phase 6 : vérifier que le cluster est dans l'état voulu. Ne modifie rien (sauf un secret de
 # test, supprimé ensuite). "ok" d'une tâche ne prouve pas que le résultat est le bon : ici on
 # interroge le cluster et on compare avec nos décisions (assert).
 # À lancer depuis kube-1 :   ansible-playbook -i inventories/ssh playbooks/verify.yml
@@ -71,6 +71,49 @@
           - (verify_pool_raw.stdout | from_json).spec.ipipMode == 'Never'
         success_msg: "Pool {{ pod_cidr }} en VXLAN permanent, IPIP désactivé"
         fail_msg: Le pool Calico ne correspond pas à pod_cidr / VXLAN
+
+    # --- Entrée HTTP/HTTPS (Traefik, décision 11 ; cert-manager) ---
+    # Port 80 : tout est redirigé vers HTTPS (politique HTTP du jalon 2).
+    - name: Traefik redirige HTTP vers HTTPS sur le port 80 de kube-1
+      ansible.builtin.uri:
+        url: "http://{{ node_ip }}/"
+        follow_redirects: none
+        status_code: [301]
+        timeout: 10
+      register: verify_http
+      changed_when: false
+
+    - name: La redirection pointe vers HTTPS
+      ansible.builtin.assert:
+        that:
+          - verify_http.location is match('^https://')
+        success_msg: "HTTP redirigé vers {{ verify_http.location }}"
+        fail_msg: "Redirection inattendue : {{ verify_http.location | default('aucune') }}"
+
+    # Port 443 : sans application pour ce nom (on appelle l'IP), Traefik répond 404.
+    # validate_certs: false, car aucun certificat n'est émis pour une adresse IP.
+    - name: Traefik répond en HTTPS sur le port 443 de kube-1
+      ansible.builtin.uri:
+        url: "https://{{ node_ip }}/"
+        validate_certs: false
+        status_code: [404]
+        timeout: 10
+      changed_when: false
+
+    - name: Lire l'état des ClusterIssuers Let's Encrypt
+      ansible.builtin.command: >-
+        kubectl get clusterissuer
+        -o jsonpath='{range .items[*]}{.metadata.name}={.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}'
+      register: verify_issuers
+      changed_when: false
+
+    - name: Les comptes Let's Encrypt (staging et prod) sont prêts
+      ansible.builtin.assert:
+        that:
+          - "'letsencrypt-staging=True' in verify_issuers.stdout_lines"
+          - "'letsencrypt-prod=True' in verify_issuers.stdout_lines"
+        success_msg: "ClusterIssuers : {{ verify_issuers.stdout_lines | join(', ') }}"
+        fail_msg: "ClusterIssuers pas prêts : {{ verify_issuers.stdout_lines }}"
 
     # --- Chiffrement des secrets dans etcd (décision 13) ---
     # On écrit un secret de test, on lit sa valeur BRUTE dans etcd, puis on le supprime.

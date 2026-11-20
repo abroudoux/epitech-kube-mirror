@@ -58,6 +58,31 @@ tasks:
     cmds:
       - ansible -i inventories/ssm kube-1 -m command -a "tail -n {{.LINES}} /home/ssm-user/install.log"
 
+  verify:
+    desc: Contrôle l'état réel du cluster (verify.yml sur kube-1), attend la fin et affiche le résumé
+    dir: infra/ansible
+    env:
+      OBJC_DISABLE_INITIALIZE_FORK_SAFETY: "YES"
+      AWS_PROFILE: "{{.AWS_PROFILE}}"
+    cmds:
+      # Vide l'ancien journal : sinon l'attente ci-dessous pourrait lire la fin du run précédent.
+      - ansible -i inventories/ssm kube-1 -m command -a "truncate -s 0 /home/ssm-user/install.log" >/dev/null 2>&1
+      - task: install
+        vars: {PLAYBOOK: verify.yml}
+      # Le run tourne dans tmux sur kube-1 : on lit le journal jusqu'à sa dernière ligne.
+      - |
+        echo "Contrôle en cours sur kube-1 (2-3 min)..."
+        sleep 20
+        for i in $(seq 1 40); do
+          ansible -i inventories/ssm kube-1 -m command -a "tail -n 1 /home/ssm-user/install.log" 2>/dev/null | grep -q "fin du run" && break
+          sleep 10
+        done
+      # Résumé : les messages des contrôles, les échecs éventuels et le code de fin.
+      - >-
+        ansible -i inventories/ssm kube-1 -m shell
+        -a "grep -E '\"msg\": \"|fatal:' /home/ssm-user/install.log; tail -n 1 /home/ssm-user/install.log"
+        2>/dev/null | grep -v '| CHANGED |'
+
   reset:
     desc: DÉTRUIT le cluster et remet les 3 machines dans l'état d'avant kubeadm init (puis task install)
     prompt: Cette commande DÉTRUIT le cluster Kubernetes (etcd, certificats, réseau Calico). Continuer ?

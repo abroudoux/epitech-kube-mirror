@@ -1,5 +1,5 @@
 ---
-# Rôle kubernetes_packages : kubeadm, kubelet (tous les nœuds) et kubectl (kube-1).
+# Rôle kubernetes_packages : kubeadm, kubelet (tous les nœuds), kubectl et helm (kube-1).
 
 # "exclude" est la méthode officielle de Kubernetes pour figer les versions : le dépôt
 # existe mais dnf n'y touche pas, sauf demande explicite (disable_excludes ci-dessous).
@@ -32,6 +32,42 @@
     state: present
     disable_excludes: kubernetes
   when: inventory_hostname in groups['control_plane']
+
+# helm : comme kubectl, seulement sur le control plane (il utilise le même kubeconfig admin).
+# Pas de dépôt dnf : on télécharge l'archive officielle, seulement si la version diffère.
+- name: Lire la version de helm installée
+  ansible.builtin.command: "{{ kubernetes_packages_helm_bin }} version --short"
+  register: kubernetes_packages_helm_current
+  changed_when: false
+  failed_when: false
+  when: inventory_hostname in groups['control_plane']
+
+- name: Installer helm {{ helm_version }} sur le control plane
+  when:
+    - inventory_hostname in groups['control_plane']
+    # "helm version --short" affiche par exemple v4.3.2+g1a2b3c4.
+    - not kubernetes_packages_helm_current.stdout.startswith(helm_version ~ '+')
+  block:
+    # checksum : le téléchargement échoue si l'archive n'est pas exactement celle publiée.
+    - name: Télécharger l'archive de helm
+      ansible.builtin.get_url:
+        url: "https://get.helm.sh/helm-{{ helm_version }}-linux-{{ kubernetes_packages_helm_arch }}.tar.gz"
+        dest: "/tmp/helm-{{ helm_version }}.tar.gz"
+        checksum: "{{ helm_checksum }}"
+        mode: "0644"
+
+    - name: Décompresser l'archive
+      ansible.builtin.unarchive:
+        src: "/tmp/helm-{{ helm_version }}.tar.gz"
+        dest: /tmp
+        remote_src: true
+
+    - name: Copier le binaire helm dans /usr/local/bin
+      ansible.builtin.copy:
+        src: "/tmp/linux-{{ kubernetes_packages_helm_arch }}/helm"
+        dest: "{{ kubernetes_packages_helm_bin }}"
+        remote_src: true
+        mode: "0755"
 
 # Activé (il redémarrera avec la machine) mais PAS démarré : sans configuration, il
 # échouerait en boucle. kubeadm init / join écrit sa config puis le démarre.
