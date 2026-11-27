@@ -14,6 +14,7 @@ cluster_reset_leftovers:
   - /etc/kubernetes/calico            # contient le fichier-témoin .applied (voir plus bas)
   - /etc/kubernetes/traefik           # valeurs du chart Traefik
   - /etc/kubernetes/cert-manager      # valeurs du chart et ClusterIssuers
+  - /etc/kubernetes/headlamp          # valeurs du chart Headlamp
   - /var/lib/cni
   - /var/lib/calico
   - "/home/{{ ansible_user }}/.kube"  # identifiants administrateur
