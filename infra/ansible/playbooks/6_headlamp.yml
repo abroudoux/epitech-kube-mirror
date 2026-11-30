@@ -1,0 +1,12 @@
+---
+# Phase 6 de l'installation : le dashboard d'administration du cluster (jalon 4).
+# À lancer depuis kube-1, en SSH, APRÈS 5_ingress.yml (helm est installé en phase 1) :
+#   cd ~/ansible
+#   ~/ansible-venv/bin/ansible-playbook -i inventories/ssh playbooks/6_headlamp.yml
+
+- name: Installer le dashboard d'administration (Headlamp)
+  hosts: control_plane
+  become: true
+  gather_facts: false
+  roles:
+    - headlamp

@@ -37,6 +37,11 @@ traefik_chart_version: "42.4.1"
 # La branche 1.21 est testée avec Kubernetes 1.33 à 1.36 (documentation cert-manager).
 cert_manager_chart_version: "v1.21.3"
 
+# --- Headlamp (dashboard, jalon 4, décision #5 du cadrage) ---
+# Version du chart officiel (pas de Headlamp lui-même) : le chart 0.46.0 installe Headlamp v0.45.0.
+headlamp_chart_version: "0.46.0"
+headlamp_hostname: headlamp.51-21-34-129.sslip.io
+
 # --- OIDC (décision 12) ---
 oidc_issuer_url: https://dex.51-21-34-129.sslip.io
 # Client OIDC (audience du jeton) : doit être IDENTIQUE à celui configuré dans dex.

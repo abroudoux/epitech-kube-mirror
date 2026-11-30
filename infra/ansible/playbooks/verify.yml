@@ -1,5 +1,5 @@
 ---
-# Phase 6 : vérifier que le cluster est dans l'état voulu. Ne modifie rien (sauf un secret de
+# Phase 7 : vérifier que le cluster est dans l'état voulu. Ne modifie rien (sauf un secret de
 # test, supprimé ensuite). "ok" d'une tâche ne prouve pas que le résultat est le bon : ici on
 # interroge le cluster et on compare avec nos décisions (assert).
 # À lancer depuis kube-1 :   ansible-playbook -i inventories/ssh playbooks/verify.yml
@@ -114,6 +114,17 @@
           - "'letsencrypt-prod=True' in verify_issuers.stdout_lines"
         success_msg: "ClusterIssuers : {{ verify_issuers.stdout_lines | join(', ') }}"
         fail_msg: "ClusterIssuers pas prêts : {{ verify_issuers.stdout_lines }}"
+
+    # --- Headlamp (dashboard, jalon 4) ---
+    - name: Headlamp répond sous son propre nom, derrière Traefik
+      ansible.builtin.uri:
+        url: "https://{{ node_ip }}/"
+        validate_certs: false
+        headers:
+          Host: "{{ headlamp_hostname }}"
+        status_code: [200]
+        timeout: 10
+      changed_when: false
 
     # --- Chiffrement des secrets dans etcd (décision 13) ---
     # On écrit un secret de test, on lit sa valeur BRUTE dans etcd, puis on le supprime.

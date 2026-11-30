@@ -17,7 +17,7 @@ Dans `playbooks/` :
 
 ```
 playbooks/
-├── site.yml                  installation complète : enchaîne les 5 phases + verify (task install)
+├── site.yml                  installation complète : enchaîne les 6 phases + verify (task install)
 ├── verify.yml                contrôle l'état réel du cluster
 ├── reset.yml                 DÉTRUIT le cluster (task reset), volontairement hors de site.yml
 ├── bootstrap.yml             prépare kube-1 comme machine de contrôle (task sync)
@@ -27,6 +27,7 @@ playbooks/
 ├── 3_join_workers.yml        phase 3 : kube-2 et kube-3 rejoignent
 ├── 4_install_cni.yml         phase 4 : Calico
 ├── 5_ingress.yml             phase 5 : Traefik + cert-manager (entrée HTTP/HTTPS sur 80/443)
+├── 6_headlamp.yml            phase 6 : Headlamp (dashboard d'administration, jalon 4)
 ├── group_vars/  host_vars/   variables
 ```
 
@@ -290,7 +291,25 @@ spec:
 Le défi HTTP-01 passe malgré la redirection vers HTTPS (Let's Encrypt la suit ; vérifié avec un
 certificat staging). Voir l'état : `kubectl get clusterissuer`, `kubectl get certificate -A`.
 
-## Phase 6 : vérifier (`playbooks/verify.yml`)
+## Phase 6 : le dashboard d'administration (`6_headlamp.yml`)
+
+Rôle `headlamp`, sur kube-1 : **Headlamp** (chart officiel, `headlamp_chart_version` dans
+`playbooks/group_vars/all/main.yml`, le chart 0.46.0 installe Headlamp v0.45.0), choisi face à
+`kubernetes-dashboard` pour le jalon 4 (décision #5 du cadrage) — plus léger (~50m CPU, 64Mi RAM)
+et une intégration OIDC plus directe. Même méthode que les rôles `traefik` et `cert_manager` pour
+`helm` (installé/mis à jour seulement si les valeurs, la version ou l'état de la release ont
+changé).
+
+- Exposé par un `Ingress` Traefik HTTPS, comme n'importe quelle application : `headlamp.51-21-34-129.sslip.io`,
+  certificat `letsencrypt-prod` (rôle `cert_manager`).
+- **Pas de `cluster-admin` en dur** (valeur par défaut du chart) : le rôle lie Headlamp au
+  `ClusterRole` `edit` (`headlamp_cluster_role`), en attendant un RBAC plus fin au jalon 3.
+- **OIDC pas encore branché** : dex n'est pas encore déployé (jalon 3). En attendant, connexion à
+  Headlamp par un jeton de `ServiceAccount` (voir ci-dessous). Le chart supporte l'OIDC natif
+  (`config.oidc`) : à activer une fois dex en place, à la place du jeton.
+- Le rôle se termine par un `assert` sur l'état `Ready` du déploiement.
+
+## Phase 7 : vérifier (`playbooks/verify.yml`)
 
 Contrôle l'état **réel** du cluster avec des `assert`, car un `ok` d'Ansible dit seulement que la
 tâche a fait ce qu'on lui demandait, pas que le résultat est le bon : 3 nœuds `Ready`, aucun taint
@@ -341,3 +360,4 @@ Kubernetes). Rejouable : sur un nœud vierge, rien ne change.
 - [x] 13. verify.yml (contrôle de l'état final)
 - [x] 14. helm (rôle kubernetes_packages) et rôle traefik (Ingress sur 80/443)
 - [x] 15. Rôle cert_manager (Let's Encrypt staging et prod), redirection HTTP vers HTTPS
+- [x] 16. Rôle headlamp (dashboard d'administration, jalon 4)
