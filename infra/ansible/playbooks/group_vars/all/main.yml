@@ -42,6 +42,19 @@ cert_manager_chart_version: "v1.21.3"
 headlamp_chart_version: "0.46.0"
 headlamp_hostname: headlamp.51-21-34-129.sslip.io
 
+# --- ArgoCD (opérateur GitOps, jalon J3, VIR-51) ---
+# Version du chart officiel (pas d'Argo CD lui-même) : le chart 10.20.1 installe Argo CD v3.6.3.
+argocd_chart_version: "10.20.1"
+argocd_hostname: argocd.51-21-34-129.sslip.io
+# Repo GitOps (décision #4 du cadrage : un seul repo, deux dossiers infra/ et app/).
+# Miroir perso (abroudoux) : le repo de l'org bloque encore l'accès PAT (approbation admin
+# en attente), donc ArgoCD lit ce miroir en attendant. À repointer vers le repo de l'org
+# une fois le PAT fine-grained approuvé.
+argocd_repo_url: https://github.com/abroudoux/epitech-kube-mirror.git
+argocd_repo_branch: feat/gitops-argocd
+# Chemin de l'overlay Kustomize que l'Application "infra" surveille (VIR-52, VIR-56).
+argocd_infra_path: infra/gitops/overlays/production
+
 # --- OIDC (décision 12) ---
 oidc_issuer_url: https://dex.51-21-34-129.sslip.io
 # Client OIDC (audience du jeton) : doit être IDENTIQUE à celui configuré dans dex.

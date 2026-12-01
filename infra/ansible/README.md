@@ -17,7 +17,7 @@ Dans `playbooks/` :
 
 ```
 playbooks/
-├── site.yml                  installation complète : enchaîne les 6 phases + verify (task install)
+├── site.yml                  installation complète : enchaîne les 5 phases + verify (task install)
 ├── verify.yml                contrôle l'état réel du cluster
 ├── reset.yml                 DÉTRUIT le cluster (task reset), volontairement hors de site.yml
 ├── bootstrap.yml             prépare kube-1 comme machine de contrôle (task sync)
@@ -26,8 +26,7 @@ playbooks/
 ├── 2_init_control_plane.yml  phase 2 : kubeadm init sur kube-1
 ├── 3_join_workers.yml        phase 3 : kube-2 et kube-3 rejoignent
 ├── 4_install_cni.yml         phase 4 : Calico
-├── 5_ingress.yml             phase 5 : Traefik + cert-manager (entrée HTTP/HTTPS sur 80/443)
-├── 6_headlamp.yml            phase 6 : Headlamp (dashboard d'administration, jalon 4)
+├── 5_argocd.yml              phase 5 : ArgoCD (opérateur GitOps, jalon J3) + Traefik/cert-manager/Headlamp via GitOps
 ├── group_vars/  host_vars/   variables
 ```
 
@@ -163,8 +162,9 @@ version mineure (`kubernetes_minor_version`), versions figées par `exclude` dan
 l'écrit puis le démarre. Pour monter en version : changer `kubernetes_minor_version` et
 `kubernetes_version` dans `playbooks/group_vars/all/main.yml`, control plane d'abord, workers ensuite.
 
-Le même rôle installe **`helm`** sur kube-1 seulement (comme `kubectl`) : il sert à installer les
-charts publiés (Traefik, cert-manager...). Il n'existe pas en paquet dnf : le rôle télécharge
+Le même rôle installe **`helm`** sur kube-1 seulement (comme `kubectl`) : il sert au bootstrap
+d'ArgoCD (phase 5) — Traefik/cert-manager/Headlamp n'ont plus besoin de `helm` sur kube-1
+depuis VIR-56 (ArgoCD les gère lui-même, voir `infra/gitops/`). Il n'existe pas en paquet dnf : le rôle télécharge
 l'archive officielle ARM64 de `get.helm.sh`, vérifiée par sa somme SHA-256, et ne le fait que si
 la version installée diffère de `helm_version`. Pour changer de version : modifier `helm_version`
 **et** `helm_checksum` dans `playbooks/group_vars/all/main.yml`, puis relancer la phase 1.
@@ -236,80 +236,62 @@ variables (`pod_cidr`, `calico_encapsulation`). Trois points à retenir :
 Vérifié : nœuds `Ready`, plus de taint, pool `10.244.0.0/16` en VXLAN, ping 0 % de perte entre un
 pod sur kube-2 et un pod sur kube-3, DNS et sortie Internet depuis un pod.
 
-## Phase 5 : l'entrée HTTP/HTTPS (`5_ingress.yml`)
+## Traefik, cert-manager et Headlamp : déplacés dans `infra/gitops/`
 
-Rôle `traefik`, sur kube-1 : l'**Ingress controller** Traefik, installé avec son chart officiel par
-`helm` (version figée : `traefik_chart_version` dans `playbooks/group_vars/all/main.yml`, le chart
-42.4.1 installe Traefik v3.7.19). Il reçoit tout le trafic HTTP/HTTPS et l'envoie vers la bonne
-application selon le nom de domaine demandé (ressources `Ingress`).
+Jusqu'à VIR-56, ces trois composants avaient chacun leur rôle Ansible (`roles/traefik/`,
+`roles/cert_manager/`, `roles/headlamp/`) et leur phase (`5_ingress.yml`, `6_headlamp.yml`) —
+**supprimés**. Depuis, c'est l'`Application` ArgoCD `infra` (créée par la phase 5 ci-dessous)
+qui les installe, en lisant `infra/gitops/base/{traefik,cert-manager,headlamp}/` et
+`infra/gitops/overlays/production/` (voir `infra/gitops/README.md` pour le détail : structure
+Kustomize, `helmCharts`, versions de chart). Pour les modifier : un commit dans ce dossier,
+plus de `task install PLAYBOOK=...` ciblé sur eux.
 
+## Phase 5 : l'opérateur GitOps (`5_argocd.yml`)
+
+Rôle `argocd`, sur kube-1 : **ArgoCD** (chart officiel, `argocd_chart_version` dans
+`playbooks/group_vars/all/main.yml`, le chart 10.20.1 installe Argo CD v3.6.3), choisi face à
+FluxCD (chapitre 10 des cours) pour son UI riche (vue Sync/Health en direct), utile pour la
+démo live. Même méthode que les autres rôles pour `helm`.
+
+- Dex intégré au chart **désactivé** (`dex.enabled: false`) : l'authentification de tout le
+  cluster passera par notre propre Dex (jalon J4), pas par celui d'ArgoCD.
+- Un seul replica par composant (`controller`, `server`, `repoServer`, `applicationSet`),
+  ressources dimensionnées sur les recommandations du chart lui-même — cluster à 3 petits
+  nœuds, déjà occupé par Traefik/cert-manager/Headlamp.
+- Exposé par un `Ingress` Traefik HTTPS comme les autres applications :
+  `argocd.51-21-34-129.sslip.io`, certificat `letsencrypt-prod`.
+  `configs.params."server.insecure": true` : le TLS est terminé par Traefik, pas par ArgoCD
+  lui-même (recommandation officielle du chart pour ce cas).
+- **Credentials du repo** : un `Secret` Kubernetes labellisé `argocd.argoproj.io/secret-type: repository`
+  (`roles/argocd/templates/repo-secret.yaml.j2`) donne à ArgoCD l'accès en lecture au repo
+  GitOps. Le repo étant privé et nous n'ayant pas les droits d'y ajouter une deploy key
+  (droits administrateur nécessaires, même limite que pour `git pull` direct sur kube-1), on
+  utilise un **PAT GitHub fine-grained** (lecture seule, limité à ce repo) stocké dans
+  `vault.yml` (`vault_argocd_repo_token`). Ce Secret est réappliqué à **chaque** passage de
+  `task install`, indépendamment de l'état de la release Helm : une rotation du PAT n'a donc
+  pas besoin d'une réinstallation complète.
+- **C'est la seule étape manuelle légitime du GitOps** (voir chapitre 10 des cours, "l'œuf et
+  la poule") : une fois ArgoCD installé et connecté au repo, le rôle applique un dernier objet,
+  l'`Application` `infra` (`roles/argocd/templates/infra-application.yaml.j2`), qui surveille
+  `infra/gitops/overlays/production` (Traefik, cert-manager, Headlamp — VIR-52, VIR-56) avec
+  `syncPolicy.automated: {prune: true, selfHeal: true}` : **plus de `helm upgrade --install`
+  manuel pour ces composants après ce point**, et toute dérive manuelle du cluster est annulée
+  automatiquement (VIR-54).
+- Le rôle attend ensuite que cette `Application` soit `Synced` puis `Healthy`
+  (`kubectl wait ... --for=jsonpath=...`) avant de rendre la main : sans ça, `verify.yml`
+  (phase suivante) pourrait tester Traefik/cert-manager/Headlamp avant qu'ArgoCD ait fini de
+  les installer.
+- Le rôle se termine par un `assert` sur l'état `Ready` du déploiement `argocd-server`.
+
+Récupérer le mot de passe admin initial (généré par le chart, à changer après la première
+connexion) :
+
+```bash
+kubectl --kubeconfig=/etc/kubernetes/admin.conf -n argocd \
+  get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d
 ```
-Navigateur ── http://<app>.51-21-34-129.sslip.io ──▶ kube-1:80 (security group AWS)
-  ──▶ Service traefik (NodePort 80 / 443, décision 11) ──▶ pod Traefik (n'importe quel nœud)
-  ──▶ Ingress « ce nom → ce Service » ──▶ pods de l'application
-```
 
-- Les valeurs du chart sont écrites dans `/etc/kubernetes/traefik/values.yaml` (modèle
-  `roles/traefik/templates/values.yaml.j2`) : Service en **NodePort 80 et 443**, 1 réplique,
-  petites ressources, Traefik **IngressClass par défaut** (un Ingress sans classe passe par lui).
-  Le dashboard de Traefik n'est pas exposé.
-- `helm upgrade --install --wait` n'est lancé que si les valeurs, la version du chart ou l'état de
-  la release ont changé : sinon `helm upgrade` créerait une révision à chaque passage. Un deuxième
-  passage affiche donc `changed=0`.
-- Le rôle se termine par un `assert` sur les ports du Service (`web=80`, `websecure=443`).
-- **Politique HTTP** : le port 80 redirige tout (301) vers HTTPS (redirection du point d'entrée
-  `web` vers `websecure`).
-- sslip.io : un nom qui contient une IP (`whoami.51-21-34-129.sslip.io`) est résolu vers cette
-  IP, sans DNS à gérer. Sans application déclarée, Traefik répond **404** : c'est normal.
-- Voir l'état : `helm list -A` et `kubectl -n traefik get pods,svc` (sur kube-1, en root).
-
-Rôle `cert_manager`, sur kube-1 : **cert-manager** (chart officiel, `cert_manager_chart_version`,
-v1.21.3, testée avec Kubernetes 1.33 à 1.36) obtient et renouvelle seul les certificats HTTPS
-auprès de Let's Encrypt. Même méthode que Traefik pour helm ; les CRD sont installées par le chart
-et **gardées** si on le désinstalle (les supprimer effacerait tous les certificats).
-
-Le rôle crée deux **ClusterIssuers**, en validation **HTTP-01** par Traefik, sans e-mail :
-
-| ClusterIssuer | Certificats | Quand |
-|---|---|---|
-| `letsencrypt-staging` | non reconnus par les navigateurs, limites larges | pour mettre au point |
-| `letsencrypt-prod` | vrais certificats, limites strictes (5 identiques par semaine) | une fois que ça marche en staging |
-
-Pour qu'une application ait un certificat, son `Ingress` porte l'annotation de l'issuer et un bloc
-`tls` ; cert-manager crée le `Certificate`, passe le défi et range le certificat dans le Secret :
-
-```yaml
-metadata:
-  annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-prod   # letsencrypt-staging pour tester
-spec:
-  tls:
-    - hosts: [whoami.51-21-34-129.sslip.io]
-      secretName: whoami-tls
-```
-
-Le défi HTTP-01 passe malgré la redirection vers HTTPS (Let's Encrypt la suit ; vérifié avec un
-certificat staging). Voir l'état : `kubectl get clusterissuer`, `kubectl get certificate -A`.
-
-## Phase 6 : le dashboard d'administration (`6_headlamp.yml`)
-
-Rôle `headlamp`, sur kube-1 : **Headlamp** (chart officiel, `headlamp_chart_version` dans
-`playbooks/group_vars/all/main.yml`, le chart 0.46.0 installe Headlamp v0.45.0), choisi face à
-`kubernetes-dashboard` pour le jalon 4 (décision #5 du cadrage) — plus léger (~50m CPU, 64Mi RAM)
-et une intégration OIDC plus directe. Même méthode que les rôles `traefik` et `cert_manager` pour
-`helm` (installé/mis à jour seulement si les valeurs, la version ou l'état de la release ont
-changé).
-
-- Exposé par un `Ingress` Traefik HTTPS, comme n'importe quelle application : `headlamp.51-21-34-129.sslip.io`,
-  certificat `letsencrypt-prod` (rôle `cert_manager`).
-- **Pas de `cluster-admin` en dur** (valeur par défaut du chart) : le rôle lie Headlamp au
-  `ClusterRole` `edit` (`headlamp_cluster_role`), en attendant un RBAC plus fin au jalon 3.
-- **OIDC pas encore branché** : dex n'est pas encore déployé (jalon 3). En attendant, connexion à
-  Headlamp par un jeton de `ServiceAccount` (voir ci-dessous). Le chart supporte l'OIDC natif
-  (`config.oidc`) : à activer une fois dex en place, à la place du jeton.
-- Le rôle se termine par un `assert` sur l'état `Ready` du déploiement.
-
-## Phase 7 : vérifier (`playbooks/verify.yml`)
+## Phase 6 : vérifier (`playbooks/verify.yml`)
 
 Contrôle l'état **réel** du cluster avec des `assert`, car un `ok` d'Ansible dit seulement que la
 tâche a fait ce qu'on lui demandait, pas que le résultat est le bon : 3 nœuds `Ready`, aucun taint
@@ -358,6 +340,10 @@ Kubernetes). Rejouable : sur un nœud vierge, rien ne change.
 - [x] 11. Rôle join_cluster (kubeadm join des workers)
 - [x] 12. Rôle cni_calico (réseau des pods)
 - [x] 13. verify.yml (contrôle de l'état final)
-- [x] 14. helm (rôle kubernetes_packages) et rôle traefik (Ingress sur 80/443)
-- [x] 15. Rôle cert_manager (Let's Encrypt staging et prod), redirection HTTP vers HTTPS
-- [x] 16. Rôle headlamp (dashboard d'administration, jalon 4)
+- [x] 14. helm (rôle kubernetes_packages)
+- [x] 15. ~~Rôle traefik~~, ~~Rôle cert_manager~~, ~~Rôle headlamp~~ : supprimés, remplacés par
+  `infra/gitops/` (VIR-56) — l'historique reste dans `git log`.
+- [x] 16. Rôle argocd (opérateur GitOps, bootstrap, jalon J3, VIR-51)
+- [x] 17. Structure Kustomize `infra/gitops/base/` + `overlays/production/` (VIR-52)
+- [x] 18. Traefik, cert-manager, Headlamp déclarés dans GitOps, `Application` ArgoCD `infra`
+  avec `selfHeal` (VIR-56)

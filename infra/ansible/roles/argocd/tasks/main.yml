@@ -1,0 +1,115 @@
+---
+# Rôle argocd : l'opérateur GitOps (jalon J3, VIR-51), installé avec le chart officiel par helm.
+# Tourne sur kube-1 seulement (helm et le kubeconfig admin y sont). Même méthode que les rôles
+# traefik, cert_manager et headlamp : helm n'est lancé que si quelque chose a changé.
+# C'est la seule étape "manuelle" légitime du GitOps (voir README) : une fois installé, ArgoCD
+# gère lui-même la suite (pattern app-of-apps, VIR-52/VIR-56).
+
+- name: Créer le dossier d'ArgoCD
+  ansible.builtin.file:
+    path: "{{ argocd_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Écrire les valeurs du chart ArgoCD
+  ansible.builtin.template:
+    src: values.yaml.j2
+    dest: "{{ argocd_dir }}/values.yaml"
+    mode: "0644"
+  register: argocd_values
+
+- name: Lire la release ArgoCD déjà installée
+  ansible.builtin.command: >-
+    helm list --namespace {{ argocd_namespace }} --filter '^{{ argocd_release }}$' --output json
+  environment:
+    KUBECONFIG: "{{ argocd_kubeconfig }}"
+  register: argocd_release_raw
+  changed_when: false
+
+# Exemple de sortie : [{"name":"argocd","chart":"argo-cd-10.20.1","status":"deployed",...}]
+- name: Comparer avec la release voulue
+  ansible.builtin.set_fact:
+    argocd_needs_install: >-
+      {{ argocd_values is changed
+         or (argocd_release_raw.stdout | from_json | length == 0)
+         or (argocd_release_raw.stdout | from_json | first).chart != 'argo-cd-' ~ argocd_chart_version
+         or (argocd_release_raw.stdout | from_json | first).status != 'deployed' }}
+
+- name: Installer ou mettre à jour ArgoCD {{ argocd_chart_version }}
+  ansible.builtin.command: >-
+    helm upgrade --install {{ argocd_release }} argo-cd
+    --repo {{ argocd_chart_repo }}
+    --version {{ argocd_chart_version }}
+    --namespace {{ argocd_namespace }} --create-namespace
+    --values {{ argocd_dir }}/values.yaml
+    --wait --timeout 5m
+  environment:
+    KUBECONFIG: "{{ argocd_kubeconfig }}"
+  when: argocd_needs_install | bool
+  changed_when: true
+
+# --- Credentials du repo : indépendant de helm, toujours réappliqué (rotation du PAT incluse) ---
+- name: Écrire le Secret de credentials du repo GitOps
+  ansible.builtin.template:
+    src: repo-secret.yaml.j2
+    dest: "{{ argocd_dir }}/repo-secret.yaml"
+    mode: "0600"
+  no_log: true
+
+- name: Appliquer le Secret de credentials du repo GitOps
+  ansible.builtin.command: >-
+    kubectl apply -f {{ argocd_dir }}/repo-secret.yaml --namespace {{ argocd_namespace }}
+  environment:
+    KUBECONFIG: "{{ argocd_kubeconfig }}"
+  register: argocd_repo_secret
+  changed_when: "'unchanged' not in argocd_repo_secret.stdout"
+  no_log: true
+
+# --- Contrôle : le serveur ArgoCD est prêt ---
+- name: Lire l'état du déploiement argocd-server
+  ansible.builtin.command: >-
+    kubectl get deployment {{ argocd_release }}-server --namespace {{ argocd_namespace }}
+    -o jsonpath='{.status.readyReplicas}/{.status.replicas}'
+  environment:
+    KUBECONFIG: "{{ argocd_kubeconfig }}"
+  register: argocd_deployment
+  changed_when: false
+
+- name: Le déploiement argocd-server est prêt
+  ansible.builtin.assert:
+    that:
+      - argocd_deployment.stdout == (argocd_server_replicas | string) ~ '/' ~ (argocd_server_replicas | string)
+    success_msg: "ArgoCD prêt : {{ argocd_deployment.stdout }}"
+    fail_msg: "Déploiement argocd-server pas prêt : {{ argocd_deployment.stdout }}"
+
+# --- Application "infra" (VIR-56) : le second et dernier objet appliqué à la main ---
+- name: Écrire l'Application ArgoCD "infra"
+  ansible.builtin.template:
+    src: infra-application.yaml.j2
+    dest: "{{ argocd_dir }}/infra-application.yaml"
+    mode: "0644"
+
+- name: Appliquer l'Application ArgoCD "infra"
+  ansible.builtin.command: >-
+    kubectl apply -f {{ argocd_dir }}/infra-application.yaml --namespace {{ argocd_namespace }}
+  environment:
+    KUBECONFIG: "{{ argocd_kubeconfig }}"
+  register: argocd_infra_app_apply
+  changed_when: "'unchanged' not in argocd_infra_app_apply.stdout"
+
+# Laisse ArgoCD cloner le repo, construire l'overlay Kustomize et appliquer la différence.
+- name: Attendre que l'Application "infra" soit synchronisée
+  ansible.builtin.command: >-
+    kubectl wait application/infra --namespace {{ argocd_namespace }}
+    --for=jsonpath='{.status.sync.status}'=Synced --timeout=180s
+  environment:
+    KUBECONFIG: "{{ argocd_kubeconfig }}"
+  changed_when: false
+
+- name: Attendre que l'Application "infra" soit saine (Healthy)
+  ansible.builtin.command: >-
+    kubectl wait application/infra --namespace {{ argocd_namespace }}
+    --for=jsonpath='{.status.health.status}'=Healthy --timeout=180s
+  environment:
+    KUBECONFIG: "{{ argocd_kubeconfig }}"
+  changed_when: false

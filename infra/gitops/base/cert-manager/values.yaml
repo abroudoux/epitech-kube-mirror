@@ -1,0 +1,32 @@
+# Valeurs du chart cert-manager, portées depuis infra/ansible/roles/cert_manager/templates/values.yaml.j2.
+
+# Les CRD (Certificate, ClusterIssuer...) sont installées par le chart. "keep: true" est un
+# réglage pour "helm uninstall" (ne pas effacer les certificats si on désinstalle) : sans effet
+# ici puisqu'ArgoCD ne désinstalle jamais via helm, gardé pour documenter l'intention d'origine.
+crds:
+  enabled: true
+  keep: true
+
+# Le controller (obtient et renouvelle les certificats).
+resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+  limits:
+    memory: 192Mi
+# Le webhook (valide les ressources cert-manager créées).
+webhook:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 192Mi
+# Le cainjector (injecte les certificats d'autorité dans les webhooks).
+cainjector:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 192Mi

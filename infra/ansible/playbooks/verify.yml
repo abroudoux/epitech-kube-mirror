@@ -1,5 +1,5 @@
 ---
-# Phase 7 : vérifier que le cluster est dans l'état voulu. Ne modifie rien (sauf un secret de
+# Phase 6 : vérifier que le cluster est dans l'état voulu. Ne modifie rien (sauf un secret de
 # test, supprimé ensuite). "ok" d'une tâche ne prouve pas que le résultat est le bon : ici on
 # interroge le cluster et on compare avec nos décisions (assert).
 # À lancer depuis kube-1 :   ansible-playbook -i inventories/ssh playbooks/verify.yml
@@ -125,6 +125,31 @@
         status_code: [200]
         timeout: 10
       changed_when: false
+
+    # --- ArgoCD (opérateur GitOps, jalon J3) ---
+    - name: ArgoCD répond sous son propre nom, derrière Traefik
+      ansible.builtin.uri:
+        url: "https://{{ node_ip }}/"
+        validate_certs: false
+        headers:
+          Host: "{{ argocd_hostname }}"
+        status_code: [200]
+        timeout: 10
+      changed_when: false
+
+    - name: Lire le Secret de credentials du repo GitOps
+      ansible.builtin.command: >-
+        kubectl get secret kube-repo --namespace argocd
+        -o jsonpath='{.metadata.labels.argocd\.argoproj\.io/secret-type}'
+      register: verify_argocd_repo_secret
+      changed_when: false
+
+    - name: ArgoCD a bien les credentials du repo GitOps
+      ansible.builtin.assert:
+        that:
+          - verify_argocd_repo_secret.stdout == 'repository'
+        success_msg: "Secret kube-repo présent, labellisé repository"
+        fail_msg: "Secret kube-repo absent ou mal labellisé : {{ verify_argocd_repo_secret.stdout | default('vide') }}"
 
     # --- Chiffrement des secrets dans etcd (décision 13) ---
     # On écrit un secret de test, on lit sa valeur BRUTE dans etcd, puis on le supprime.

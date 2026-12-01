@@ -1,0 +1,30 @@
+# Valeurs du chart Headlamp, portées depuis infra/ansible/roles/headlamp/templates/values.yaml.j2.
+
+replicaCount: 1
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 128Mi
+
+# Pas de cluster-admin en dur (voir docs/cours/07-dashboard.md).
+clusterRoleBinding:
+  clusterRoleName: edit
+
+# Un Ingress Traefik, certificat Let's Encrypt — même principe que Traefik/cert-manager.
+ingress:
+  enabled: true
+  ingressClassName: traefik
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+  hosts:
+    - host: headlamp.51-21-34-129.sslip.io
+      paths:
+        # "type" (pas "pathType") : exigé par le schéma du chart (values.schema.json).
+        - path: /
+          type: ImplementationSpecific
+  tls:
+    - hosts: [headlamp.51-21-34-129.sslip.io]
+      secretName: headlamp-tls

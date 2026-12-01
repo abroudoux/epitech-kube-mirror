@@ -1,0 +1,78 @@
+# Valeurs du chart Argo CD {{ argocd_chart_version }}, écrites par Ansible (rôle argocd).
+# Seules les différences avec les valeurs par défaut du chart sont ici.
+
+global:
+  domain: {{ argocd_hostname }}
+
+# Pas de Dex intégré au chart : l'authentification OIDC du cluster utilise notre propre Dex
+# (déployé à part, jalon J4), pas celui embarqué dans ArgoCD.
+dex:
+  enabled: false
+
+# Notifications (Slack/e-mail) non nécessaires pour ce projet.
+notifications:
+  enabled: false
+
+# TLS terminé par Traefik (Ingress) : argocd-server sert en clair derrière, sinon double TLS.
+configs:
+  params:
+    server.insecure: true
+
+# Un seul replica par composant, dimensionnement conservateur (recommandations du chart) :
+# cluster à 3 petits nœuds (2 vCPU, ~3,8 Gio chacun), déjà occupés par les autres rôles.
+controller:
+  replicas: {{ argocd_controller_replicas }}
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+repoServer:
+  replicas: {{ argocd_repo_server_replicas }}
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      cpu: 50m
+      memory: 128Mi
+
+applicationSet:
+  replicas: {{ argocd_applicationset_replicas }}
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
+
+redis:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+
+# Même principe que pour Headlamp : un Ingress Traefik, certificat Let's Encrypt.
+server:
+  replicas: {{ argocd_server_replicas }}
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
+  ingress:
+    enabled: true
+    ingressClassName: {{ argocd_ingress_class }}
+    annotations:
+      cert-manager.io/cluster-issuer: {{ argocd_cluster_issuer }}
+    hostname: {{ argocd_hostname }}
+    tls: true
