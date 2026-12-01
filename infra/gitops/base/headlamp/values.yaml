@@ -13,6 +13,14 @@ resources:
 clusterRoleBinding:
   clusterRoleName: edit
 
+# OIDC viendra au jalon J4 (dex) : désactive le Secret "oidc" vide que le chart crée par
+# défaut (config.oidc.secret.create: true), qui provoquait une boucle de resync perpétuelle
+# dans ArgoCD (le secret vide était réappliqué à chaque cycle, bloquant la sync-wave suivante).
+config:
+  oidc:
+    secret:
+      create: false
+
 # Un Ingress Traefik, certificat Let's Encrypt — même principe que Traefik/cert-manager.
 ingress:
   enabled: true
