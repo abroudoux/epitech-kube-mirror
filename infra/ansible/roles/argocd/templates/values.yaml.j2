@@ -17,6 +17,21 @@ notifications:
 configs:
   params:
     server.insecure: true
+  # Nos bases (traefik, cert-manager, headlamp) utilisent le générateur Helm de Kustomize
+  # (champ "helmCharts" dans kustomization.yaml) : désactivé par défaut par ArgoCD (sécurité),
+  # donc à réactiver explicitement ici.
+  cm:
+    kustomize.buildOptions: "--enable-helm"
+    # Décision 11 du cadrage : Traefik écoute en NodePort (pas de LoadBalancer cloud). Le check
+    # de santé par défaut d'ArgoCD pour un Ingress attend ".status.loadBalancer.ingress", qui ne
+    # sera jamais rempli dans ce cas : l'Application restait bloquée en Progressing pour
+    # toujours, empêchant toute correction (selfHeal) ultérieure. On la considère saine dès que
+    # ses règles sont acceptées par l'API (ArgoCD a déjà vérifié qu'elle est Synced).
+    resource.customizations.health.networking.k8s.io_Ingress: |
+      hs = {}
+      hs.status = "Healthy"
+      hs.message = "Ingress accepté (pas de statut LoadBalancer attendu en NodePort)"
+      return hs
 
 # Un seul replica par composant, dimensionnement conservateur (recommandations du chart) :
 # cluster à 3 petits nœuds (2 vCPU, ~3,8 Gio chacun), déjà occupés par les autres rôles.
