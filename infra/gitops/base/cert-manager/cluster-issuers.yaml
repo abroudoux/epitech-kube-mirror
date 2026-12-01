@@ -1,12 +1,13 @@
 # ClusterIssuers Let's Encrypt, portés depuis infra/ansible/roles/cert_manager/templates/cluster-issuers.yaml.j2.
-# sync-wave "1" : appliqués après le chart (wave "0" par défaut), une fois les CRD cert-manager
-# établies — sinon ArgoCD tenterait de créer un ClusterIssuer avant que son CRD n'existe.
+# Pas de sync-wave : ArgoCD ordonne déjà les CRD avant les CR qui en dépendent, même au sein
+# d'une même wave. Un sync-wave "1" forcerait ArgoCD à attendre que TOUTE la wave 0 (y compris
+# l'Ingress Headlamp) soit Healthy avant de les appliquer — et en NodePort (pas de LoadBalancer
+# cloud), le statut d'un Ingress ne devient jamais Healthy aux yeux d'ArgoCD, ce qui bloquait
+# ces ClusterIssuers indéfiniment.
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
 metadata:
   name: letsencrypt-staging
-  annotations:
-    argocd.argoproj.io/sync-wave: "1"
 spec:
   acme:
     server: https://acme-staging-v02.api.letsencrypt.org/directory
@@ -21,8 +22,6 @@ apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
 metadata:
   name: letsencrypt-prod
-  annotations:
-    argocd.argoproj.io/sync-wave: "1"
 spec:
   acme:
     server: https://acme-v02.api.letsencrypt.org/directory
