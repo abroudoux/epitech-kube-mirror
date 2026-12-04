@@ -1,0 +1,14 @@
+# Valeurs du chart metrics-server.
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 128Mi
+
+# kubeadm ne génère pas de certificat de kubelet signé par une CA que metrics-server
+# reconnaît par défaut : sans cette option, le scrape échoue avec "x509: cannot validate
+# certificate" et l'API de métriques reste indisponible.
+args:
+  - --kubelet-insecure-tls

@@ -7,3 +7,4 @@ resources:
   - ../../base/traefik
   - ../../base/cert-manager
   - ../../base/headlamp
+  - ../../base/metrics-server
