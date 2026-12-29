@@ -1,0 +1,18 @@
+---
+argocd_namespace: argocd
+argocd_release: argocd
+argocd_chart_repo: https://argoproj.github.io/argo-helm
+argocd_dir: /etc/kubernetes/argocd
+argocd_kubeconfig: /etc/kubernetes/admin.conf
+
+# Un seul replica par composant : cluster à 3 petits nœuds (2 vCPU, ~3,8 Gio chacun).
+argocd_controller_replicas: 1
+argocd_server_replicas: 1
+argocd_repo_server_replicas: 1
+argocd_applicationset_replicas: 1
+
+argocd_ingress_class: traefik
+argocd_cluster_issuer: letsencrypt-prod
+
+# Secret de type "repository" lu par ArgoCD pour cloner notre repo privé (voir vault.yml).
+argocd_repo_secret_name: kube-repo

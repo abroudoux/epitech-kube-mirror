@@ -1,0 +1,23 @@
+# Application ArgoCD "infra" (VIR-56) : surveille infra/gitops/overlays/production et le
+# synchronise automatiquement (prune + selfHeal = corrige aussi une dérive manuelle, VIR-54).
+# C'est le second et dernier objet appliqué "à la main" par Ansible (avec le Secret de
+# credentials) : à partir de maintenant, Traefik/cert-manager/Headlamp vivent dans Git.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: infra
+  namespace: {{ argocd_namespace }}
+spec:
+  project: default
+  source:
+    repoURL: {{ argocd_repo_url }}
+    targetRevision: {{ argocd_repo_branch }}
+    path: {{ argocd_infra_path }}
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

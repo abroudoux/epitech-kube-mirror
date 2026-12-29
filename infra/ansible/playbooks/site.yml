@@ -7,6 +7,7 @@
 - import_playbook: 2_init_control_plane.yml # phase 2 : kubeadm init sur kube-1
 - import_playbook: 3_join_workers.yml        # phase 3 : kube-2 et kube-3 rejoignent
 - import_playbook: 4_install_cni.yml         # phase 4 : Calico, les nœuds deviennent Ready
-- import_playbook: 5_ingress.yml             # phase 5 : Traefik, l'entrée HTTP/HTTPS (ports 80/443)
-- import_playbook: 6_headlamp.yml            # phase 6 : Headlamp, le dashboard d'administration
-- import_playbook: verify.yml                # phase 7 : contrôle de l'état final
+# Traefik, cert-manager et Headlamp ne sont plus installés ici : depuis VIR-56, c'est
+# ArgoCD (phase 5) qui les gère, déclarés dans infra/gitops/ (voir infra/gitops/README.md).
+- import_playbook: 5_argocd.yml              # phase 5 : ArgoCD, l'opérateur GitOps (+ Traefik/cert-manager/Headlamp via GitOps)
+- import_playbook: verify.yml                # phase 6 : contrôle de l'état final

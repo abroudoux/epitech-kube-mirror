@@ -1,0 +1,17 @@
+# Inflate le chart Traefik officiel avec Kustomize (kustomize build --enable-helm), au lieu
+# du "helm upgrade --install" fait jusqu'ici par Ansible (infra/ansible/roles/traefik/).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: traefik
+
+resources:
+  - namespace.yaml
+
+helmCharts:
+  - name: traefik
+    repo: https://traefik.github.io/charts
+    version: "42.4.1"
+    releaseName: traefik
+    namespace: traefik
+    valuesFile: values.yaml

@@ -1,0 +1,35 @@
+# Valeurs du chart Traefik, portées depuis infra/ansible/roles/traefik/templates/values.yaml.j2.
+# Figées ici (plus de variables Ansible) : c'est ce dépôt qui est maintenant la source de vérité.
+
+deployment:
+  replicas: 1
+
+# Traefik est l'IngressClass par défaut : un Ingress sans "ingressClassName" passe par lui.
+ingressClass:
+  enabled: true
+  isDefaultClass: true
+
+# Décision 11 du cadrage : seuls les ports 80 et 443 sont ouverts depuis Internet. Le Service
+# écoute directement sur 80 et 443 de chaque nœud.
+service:
+  spec:
+    type: NodePort
+ports:
+  web:
+    nodePort: 80
+    # Politique HTTP : tout ce qui arrive en HTTP est redirigé (définitivement) vers HTTPS.
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+          permanent: true
+  websecure:
+    nodePort: 443
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 256Mi

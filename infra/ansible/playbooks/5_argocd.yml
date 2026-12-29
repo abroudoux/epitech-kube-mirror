@@ -1,0 +1,10 @@
+---
+# Phase 5 de l'installation : l'opérateur GitOps (ArgoCD, jalon J3, VIR-51).
+# Bootstrap manuel unique : une fois installé, ArgoCD gère lui-même la suite (VIR-52, VIR-56).
+
+- name: Installer l'opérateur GitOps (ArgoCD)
+  hosts: control_plane
+  become: true
+  gather_facts: false
+  roles:
+    - argocd

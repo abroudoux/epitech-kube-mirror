@@ -1,0 +1,6 @@
+# Kustomize (--enable-helm) n'appelle pas "helm --create-namespace" : le chart Traefik ne
+# fournit pas lui-même de ressource Namespace, donc on la déclare ici.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: traefik
