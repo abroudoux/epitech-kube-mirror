@@ -1,0 +1,7 @@
+---
+# Un handler ne s'exécute que si une tâche l'a "notifié" avec un changement,
+# et une seule fois, à la fin du play.
+- name: Redémarrer containerd
+  ansible.builtin.service:
+    name: containerd
+    state: restarted

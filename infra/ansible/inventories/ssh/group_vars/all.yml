@@ -1,0 +1,5 @@
+# Comment se connecter : SSH (identique pour toutes les machines).
+ansible_connection: ssh
+ansible_user: ssm-user
+# Accepte l'empreinte d'une machine à la première connexion, puis la retient.
+ansible_ssh_common_args: "-o StrictHostKeyChecking=accept-new"

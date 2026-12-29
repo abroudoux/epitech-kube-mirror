@@ -1,0 +1,17 @@
+# Valeurs par défaut du rôle traefik. traefik_chart_version vient de
+# playbooks/group_vars/all/main.yml (avec les autres versions).
+traefik_namespace: traefik
+traefik_release: traefik
+# Dépôt du chart officiel : passé à "helm --repo", pas besoin de "helm repo add".
+traefik_chart_repo: https://traefik.github.io/charts
+# Fichier de valeurs sur kube-1 (supprimé par le rôle cluster_reset).
+traefik_dir: /etc/kubernetes/traefik
+traefik_kubeconfig: /etc/kubernetes/admin.conf
+# Une seule réplique : 3 petites machines. kube-1 n'a que ~4 Go de RAM.
+traefik_replicas: 1
+traefik_resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 256Mi

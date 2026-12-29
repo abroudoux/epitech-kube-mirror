@@ -1,0 +1,86 @@
+---
+# Rôle kubernetes_packages : kubeadm, kubelet (tous les nœuds), kubectl et helm (kube-1).
+
+# "exclude" est la méthode officielle de Kubernetes pour figer les versions : le dépôt
+# existe mais dnf n'y touche pas, sauf demande explicite (disable_excludes ci-dessous).
+- name: Déclarer le dépôt Kubernetes de la version {{ kubernetes_minor_version }}
+  ansible.builtin.yum_repository:
+    name: kubernetes
+    description: Kubernetes {{ kubernetes_minor_version }}
+    baseurl: "{{ kubernetes_repo_url }}/"
+    gpgcheck: true
+    gpgkey: "{{ kubernetes_repo_url }}/repodata/repomd.xml.key"
+    exclude: "{{ kubernetes_locked_packages }}"
+    enabled: true
+
+# kubeadm : sur TOUS les nœuds (les workers en ont besoin pour "kubeadm join").
+# cri-tools (crictl) n'est plus installé avec kubeadm : on le demande explicitement.
+# Sa version est celle du dépôt v{{ kubernetes_minor_version }}, qui lui est propre.
+- name: Installer kubeadm, kubelet et crictl
+  ansible.builtin.dnf:
+    name:
+      - "kubeadm-{{ kubernetes_version }}"
+      - "kubelet-{{ kubernetes_version }}"
+      - cri-tools
+    state: present
+    disable_excludes: kubernetes
+
+# kubectl : seulement là où on administre le cluster (il lit le kubeconfig admin de kube-1).
+- name: Installer kubectl sur le control plane
+  ansible.builtin.dnf:
+    name: "kubectl-{{ kubernetes_version }}"
+    state: present
+    disable_excludes: kubernetes
+  when: inventory_hostname in groups['control_plane']
+
+# helm : comme kubectl, seulement sur le control plane (il utilise le même kubeconfig admin).
+# Pas de dépôt dnf : on télécharge l'archive officielle, seulement si la version diffère.
+- name: Lire la version de helm installée
+  ansible.builtin.command: "{{ kubernetes_packages_helm_bin }} version --short"
+  register: kubernetes_packages_helm_current
+  changed_when: false
+  failed_when: false
+  when: inventory_hostname in groups['control_plane']
+
+- name: Installer helm {{ helm_version }} sur le control plane
+  when:
+    - inventory_hostname in groups['control_plane']
+    # "helm version --short" affiche par exemple v4.3.2+g1a2b3c4.
+    - not kubernetes_packages_helm_current.stdout.startswith(helm_version ~ '+')
+  block:
+    # checksum : le téléchargement échoue si l'archive n'est pas exactement celle publiée.
+    - name: Télécharger l'archive de helm
+      ansible.builtin.get_url:
+        url: "https://get.helm.sh/helm-{{ helm_version }}-linux-{{ kubernetes_packages_helm_arch }}.tar.gz"
+        dest: "/tmp/helm-{{ helm_version }}.tar.gz"
+        checksum: "{{ helm_checksum }}"
+        mode: "0644"
+
+    - name: Décompresser l'archive
+      ansible.builtin.unarchive:
+        src: "/tmp/helm-{{ helm_version }}.tar.gz"
+        dest: /tmp
+        remote_src: true
+
+    - name: Copier le binaire helm dans /usr/local/bin
+      ansible.builtin.copy:
+        src: "/tmp/linux-{{ kubernetes_packages_helm_arch }}/helm"
+        dest: "{{ kubernetes_packages_helm_bin }}"
+        remote_src: true
+        mode: "0755"
+
+# Activé (il redémarrera avec la machine) mais PAS démarré : sans configuration, il
+# échouerait en boucle. kubeadm init / join écrit sa config puis le démarre.
+- name: Activer le kubelet au démarrage sans le démarrer
+  ansible.builtin.service:
+    name: kubelet
+    enabled: true
+
+# crictl : outil de diagnostic de containerd.
+- name: Indiquer à crictl où se trouve containerd
+  ansible.builtin.copy:
+    dest: /etc/crictl.yaml
+    content: |
+      runtime-endpoint: unix:///run/containerd/containerd.sock
+      image-endpoint: unix:///run/containerd/containerd.sock
+    mode: "0644"

@@ -1,0 +1,27 @@
+# Valeurs par défaut du rôle headlamp. headlamp_chart_version et headlamp_hostname viennent de
+# playbooks/group_vars/all/main.yml (avec les autres versions et noms de domaine).
+headlamp_namespace: headlamp
+headlamp_release: headlamp
+# Dépôt du chart officiel : passé à "helm --repo", pas besoin de "helm repo add".
+headlamp_chart_repo: https://kubernetes-sigs.github.io/headlamp/
+# Fichier de valeurs sur kube-1 (supprimé par le rôle cluster_reset).
+headlamp_dir: /etc/kubernetes/headlamp
+headlamp_kubeconfig: /etc/kubernetes/admin.conf
+# Une seule réplique : 3 petites machines.
+headlamp_replicas: 1
+headlamp_resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 128Mi
+
+# Dex (OIDC) n'est pas encore déployé (jalon 3) : Headlamp ne peut donc pas encore s'y fédérer en
+# natif. En attendant, connexion par un jeton de ServiceAccount, lié à ce ClusterRole plutôt
+# qu'au cluster-admin par défaut du chart (docs/cours/07-dashboard.md : pas de cluster-admin en
+# dur). À remplacer par l'OIDC natif de Headlamp vers dex une fois le jalon 3 fait.
+headlamp_cluster_role: edit
+
+# Entrée HTTP/HTTPS par Traefik (décision 11), certificat par cert-manager (rôle cert_manager).
+headlamp_ingress_class: traefik
+headlamp_cluster_issuer: letsencrypt-prod

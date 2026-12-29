@@ -182,18 +182,18 @@ Ce RACI est une base de discussion. Il doit être rendu nominatif après prise e
 
 Un jalon représente un résultat vérifiable. Il est atteint uniquement lorsque ses livrables sont intégrés, documentés et démontrables.
 
-| Jalon | Résultat attendu | Livrables principaux | Responsable de passage | Date cible |
-| --- | --- | --- | --- | --- |
-| J0 — Cadrage validé | L'équipe partage le périmètre, l'architecture cible et l'organisation | Cadrage, choix initiaux, RACI nominatif, accès vérifiés | PIL | À définir |
-| J1 — Cluster reproductible | Les trois nœuds forment un cluster reconstruisible | Inventaire, playbooks, cluster, réseau, procédure | INF | À définir |
-| J2 — Exposition HTTPS | Un service de test est accessible publiquement avec un certificat valide | NodePort, DNS, Ingress ou Gateway, cert-manager | SEC | À définir |
-| J3 — GitOps infrastructure | Une modification Git est réconciliée automatiquement | Opérateur GitOps, dépôt infrastructure, Kustomize | OPS | À définir |
-| J4 — Sécurité et identité | OIDC et les contrôles de sécurité sont démontrables | IdP, Dex, OIDC, secrets, admission et RBAC | SEC | À définir |
-| J5 — Observabilité | Un incident est observable dans les métriques et les logs | Monitoring, alertes, Grafana, Loki, dashboard | OPS | À définir |
-| J6 — Application convertie | L'application fonctionne dans Kubernetes avec Helm | Image privée, chart, base, configuration, probes et replicas | APP | À définir |
-| J7 — Persistance et exploitation | Les données survivent au redémarrage et le CronJob fonctionne | EFS, volume persistant, test de conservation, CronJob | INF | À définir |
-| J8 — GitOps application et rollout | Git déploie l'application et une version défaillante ne reçoit pas de trafic | Dépôt application, sync/health, rolling update, scénario de panne | APP | À définir |
-| J9 — Livraison et soutenance | La solution complète est reproductible, documentée et présentable | Recette, preuves, documentation, slides et répétition | PIL | À définir |
+| Jalon | Rôle | Attendu du projet correspondant | Résultat attendu | Livrables principaux | Responsable de passage | Date cible |
+| --- | --- | --- | --- | --- | --- | --- |
+| J0 — Cadrage validé | Fixer le périmètre, l'architecture, les responsabilités et les choix structurants. | Architecture cible, séparation infrastructure/application, organisation Git et documentation du projet. | L'équipe partage le périmètre, l'architecture cible et l'organisation. | Cadrage, choix initiaux, RACI nominatif, accès vérifiés. | PIL | À définir |
+| J1 — Cluster reproductible | Préparer les nœuds avec Ansible, installer Kubernetes, configurer le réseau et joindre les workers. | Trois nœuds AWS, `kube-1` control plane et worker, `kube-2` et `kube-3` workers, reconstruction reproductible. | Les trois nœuds forment un cluster reconstruisible. | Inventaire, playbooks, cluster, réseau, procédure. | INF | À définir |
+| J2 — Exposition HTTPS | Installer l'Ingress ou la Gateway, exposer par NodePort, configurer le DNS et les certificats. | Exposition par NodePort, résolution `sslip.io` ou `nip.io`, HTTPS avec cert-manager et Let's Encrypt. | Un service de test est accessible publiquement avec un certificat valide. | NodePort, DNS, Ingress ou Gateway, cert-manager. | SEC | À définir |
+| J3 — GitOps infrastructure | Déclarer l'infrastructure dans Git et automatiser sa réconciliation. | GitOps, Kustomize et séparation du dépôt ou répertoire d'infrastructure et d'application. | Une modification Git est réconciliée automatiquement. | Opérateur GitOps, dépôt infrastructure, Kustomize. | OPS | À définir |
+| J4 — Sécurité et identité | Mettre en place l'identité, les droits, les secrets et les contrôles d'admission. | OIDC pour l'API Kubernetes, `kubectl` et les outils, Dex ou IdP, secrets sécurisés, RBAC et `ValidatingAdmissionPolicy` avec CEL. | OIDC et les contrôles de sécurité sont démontrables. | IdP, Dex, OIDC, secrets, admission et RBAC. | SEC | À définir |
+| J5 — Observabilité | Instrumenter le cluster et l'application pour suivre leur santé et diagnostiquer les incidents. | Métriques, alertes, logs centralisés et dashboard d'administration. | Un incident est observable dans les métriques et les logs. | Monitoring, alertes, Grafana, Loki, dashboard. | OPS | À définir |
+| J6 — Application convertie | Transformer Docker Compose en image, Helm Chart et ressources Kubernetes. | Registre privé, Helm Chart, chart officiel de la base, configuration, probes, ressources et haute disponibilité. | L'application fonctionne dans Kubernetes avec Helm. | Image privée, chart, base, configuration, probes et replicas. | APP | À définir |
+| J7 — Persistance et exploitation | Intégrer EFS et automatiser les opérations récurrentes. | Données de la base persistantes sur EFS, volume persistant et CronJob opérationnel. | Les données survivent au redémarrage et le CronJob fonctionne. | EFS, volume persistant, test de conservation, CronJob. | INF | À définir |
+| J8 — GitOps application et rollout | Déployer l'application par Git et démontrer les stratégies de livraison. | GitOps application, Kustomize, déploiement progressif, rollback et version défaillante sans trafic. | Git déploie l'application et une version défaillante ne reçoit pas de trafic. | Dépôt application, synchronisation et santé, rolling update, scénario de panne. | APP | À définir |
+| J9 — Livraison et soutenance | Rassembler les preuves, répéter les scénarios et rendre la solution présentable. | Documentation technique, procédures, matrice exigences/preuves et démonstration complète. | La solution complète est reproductible, documentée et présentable. | Recette, preuves, documentation, slides et répétition. | PIL | À définir |
 
 ## 10. Critères de passage des jalons
 

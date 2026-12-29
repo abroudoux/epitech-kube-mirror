@@ -1,0 +1,9 @@
+# Collections Ansible utilisées par le projet.
+# Installation : ansible-galaxy collection install -r requirements.yml
+# (le bootstrap l'exécute aussi sur kube-1, dans son venv)
+collections:
+  - name: ansible.posix
+  - name: community.crypto
+  - name: community.general
+  # amazon.aws est requis seulement sur le Mac (plugin aws_ssm).
+  - name: amazon.aws

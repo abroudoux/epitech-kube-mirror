@@ -1,0 +1,3 @@
+# Mot de passe de l'ansible-vault : jamais dans Git.
+.vault_pass
+*.retry

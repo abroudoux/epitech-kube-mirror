@@ -1,0 +1,8 @@
+# Valeurs par défaut du rôle join_cluster (kube-2 et kube-3).
+join_cluster_config: /etc/kubernetes/join-config.yaml
+# Durée de vie du token de jonction : court, il ne sert qu'à ce run.
+join_cluster_token_ttl: 1h
+# Machine qui possède la CA et crée les tokens (kube-1).
+join_cluster_control_plane: "{{ groups['control_plane'][0] }}"
+# Si ce fichier existe, le nœud a déjà rejoint le cluster : on ne refait rien.
+join_cluster_marker: /etc/kubernetes/kubelet.conf

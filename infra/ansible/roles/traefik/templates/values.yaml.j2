@@ -1,0 +1,34 @@
+# Valeurs du chart Traefik {{ traefik_chart_version }}, écrites par Ansible (rôle traefik).
+# Seules les différences avec les valeurs par défaut du chart sont ici.
+
+deployment:
+  replicas: {{ traefik_replicas }}
+
+# Traefik est l'IngressClass par défaut : un Ingress sans "ingressClassName" passe par lui.
+ingressClass:
+  enabled: true
+  isDefaultClass: true
+
+# Décision 11 : seuls les ports 80 et 443 sont ouverts depuis Internet. La plage NodePort du
+# cluster commence à 80 : le Service écoute directement sur 80 et 443 de chaque nœud
+# (depuis Internet, sur l'IP publique de kube-1).
+service:
+  spec:
+    type: NodePort
+ports:
+  web:
+    nodePort: 80
+    # Politique HTTP : tout ce qui arrive en HTTP est redirigé (définitivement) vers HTTPS.
+    # Les défis Let's Encrypt HTTP-01 passent quand même : Let's Encrypt et l'auto-test de
+    # cert-manager suivent la redirection.
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+          permanent: true
+  websecure:
+    nodePort: 443
+
+resources:
+  {{ traefik_resources | to_nice_yaml(indent=2) | indent(2) }}

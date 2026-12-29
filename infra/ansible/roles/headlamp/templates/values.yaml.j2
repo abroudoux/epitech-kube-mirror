@@ -1,0 +1,26 @@
+# Valeurs du chart Headlamp {{ headlamp_chart_version }}, écrites par Ansible (rôle headlamp).
+# Seules les différences avec les valeurs par défaut du chart sont ici.
+
+replicaCount: {{ headlamp_replicas }}
+
+resources:
+  {{ headlamp_resources | to_nice_yaml(indent=2) | indent(2) }}
+
+# Pas de cluster-admin en dur (voir roles/headlamp/defaults/main.yml et docs/cours/07-dashboard.md).
+clusterRoleBinding:
+  clusterRoleName: {{ headlamp_cluster_role }}
+
+# Même principe que pour Traefik/cert-manager : un Ingress Traefik, certificat Let's Encrypt.
+ingress:
+  enabled: true
+  ingressClassName: {{ headlamp_ingress_class }}
+  annotations:
+    cert-manager.io/cluster-issuer: {{ headlamp_cluster_issuer }}
+  hosts:
+    - host: {{ headlamp_hostname }}
+      paths:
+        - path: /
+          type: ImplementationSpecific
+  tls:
+    - hosts: [{{ headlamp_hostname }}]
+      secretName: headlamp-tls

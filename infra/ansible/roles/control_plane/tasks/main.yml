@@ -1,0 +1,79 @@
+---
+# Rôle control_plane : crée le cluster sur kube-1 avec "kubeadm init".
+# Tourne sur kube-1 seulement, depuis kube-1 en SSH.
+
+# --- Fichiers lus par l'API Kubernetes (ils doivent exister AVANT kubeadm init) ---
+# Tag "config" : ansible-playbook ... --tags config écrit les fichiers sans lancer kubeadm init.
+- name: Créer les dossiers des fichiers de configuration de l'API
+  tags: [config]
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ control_plane_encryption_dir }}", mode: "0700" }
+    - { path: "{{ control_plane_auth_dir }}", mode: "0755" }
+
+# La clé de chiffrement n'est lisible que par root ; no_log évite de l'afficher dans les journaux.
+- name: Écrire la configuration de chiffrement des secrets (contient la clé)
+  tags: [config]
+  ansible.builtin.template:
+    src: encryption-config.yaml.j2
+    dest: "{{ control_plane_encryption_config }}"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: Écrire la configuration d'authentification OIDC
+  tags: [config]
+  ansible.builtin.template:
+    src: authentication-config.yaml.j2
+    dest: "{{ control_plane_auth_config }}"
+    mode: "0644"
+
+- name: Écrire la configuration de kubeadm
+  tags: [config]
+  ansible.builtin.template:
+    src: kubeadm-config.yaml.j2
+    dest: "{{ control_plane_kubeadm_config }}"
+    mode: "0644"
+
+# --- Création du cluster ---
+# Télécharge les images avant : une erreur réseau éclate ici, pas au milieu de l'init.
+- name: Télécharger les images du control plane
+  ansible.builtin.command: kubeadm config images pull --config {{ control_plane_kubeadm_config }}
+  register: control_plane_pull
+  changed_when: "'Pulled' in control_plane_pull.stdout"
+
+# kubeadm init ne peut s'exécuter qu'une fois : "creates" saute la tâche si admin.conf existe.
+- name: Initialiser le cluster (kubeadm init)
+  ansible.builtin.command: kubeadm init --config {{ control_plane_kubeadm_config }}
+  args:
+    creates: /etc/kubernetes/admin.conf
+
+- name: Attendre que l'API réponde
+  ansible.builtin.command: kubectl --kubeconfig /etc/kubernetes/admin.conf get --raw /readyz
+  register: control_plane_ready
+  until: control_plane_ready.rc == 0
+  retries: 30
+  delay: 5
+  changed_when: false
+
+# --- Accès kubectl pour ssm-user sur kube-1 ---
+- name: Créer le dossier ~/.kube de l'utilisateur
+  ansible.builtin.file:
+    path: "/home/{{ ansible_user }}/.kube"
+    state: directory
+    owner: "{{ ansible_user }}"
+    group: "{{ ansible_user }}"
+    mode: "0700"
+
+- name: Copier le kubeconfig administrateur pour l'utilisateur
+  ansible.builtin.copy:
+    src: /etc/kubernetes/admin.conf
+    dest: "/home/{{ ansible_user }}/.kube/config"
+    remote_src: true
+    owner: "{{ ansible_user }}"
+    group: "{{ ansible_user }}"
+    mode: "0600"

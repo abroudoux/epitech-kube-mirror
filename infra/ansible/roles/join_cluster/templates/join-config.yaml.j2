@@ -1,0 +1,19 @@
+# Généré par Ansible (rôle join_cluster). Contient un token : supprimé après le join.
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: JoinConfiguration
+discovery:
+  bootstrapToken:
+    apiServerEndpoint: {{ kube_apiserver_ip }}:{{ kube_apiserver_port }}
+    token: {{ join_cluster_token.stdout | trim }}
+    # Empreinte de la CA : le worker vérifie ainsi qu'il parle au vrai cluster (et pas à un intrus).
+    caCertHashes:
+      - sha256:{{ join_cluster_ca_hash.stdout | trim }}
+nodeRegistration:
+  name: {{ inventory_hostname }}
+  criSocket: unix:///run/containerd/containerd.sock
+  kubeletExtraArgs:
+    - name: node-ip
+      value: "{{ node_ip }}"
+# Patchs propres à ce nœud (réservations du kubelet) : voir le rôle kubelet_config.
+patches:
+  directory: {{ kubelet_patches_dir }}

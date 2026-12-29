@@ -1,0 +1,12 @@
+# IP privée de kube-1, quelle que soit la connexion (ssm ou ssh).
+node_ip: 10.0.0.56
+
+# kube-1 porte aussi le control plane (etcd, API server, controller-manager, scheduler).
+# Ces pods statiques déclarent de petites requests mais consomment bien plus : on réserve
+# davantage de ressources sur kube-1 pour que le scheduler n'y place pas trop d'applications.
+# Attention : un dictionnaire redéfini ici REMPLACE celui de group_vars/all/main.yml
+# (il n'est pas fusionné), donc cpu ET memory doivent être écrits.
+# Valeurs estimées : à mesurer après l'installation (free -m, kubectl top) puis à ajuster.
+kubelet_kube_reserved:
+  cpu: 400m
+  memory: 900Mi

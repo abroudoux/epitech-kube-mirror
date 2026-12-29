@@ -1,0 +1,19 @@
+# Généré par Ansible (rôle cni_calico). Seule la ressource Installation est déployée :
+# APIServer, Goldmane et Whisker (observabilité) du fichier officiel consomment de la RAM
+# dont nos machines de 4 Go n'ont pas besoin.
+apiVersion: operator.tigera.io/v1
+kind: Installation
+metadata:
+  name: default
+spec:
+  calicoNetwork:
+    ipPools:
+      - name: default-ipv4-ippool
+        blockSize: 26
+        # Décision 9 : même plage que podSubnet de kubeadm.
+        cidr: {{ pod_cidr }}
+        # Décision 10 : VXLAN en permanence. Le mode par défaut "VXLANCrossSubnet" n'encapsule
+        # pas entre machines d'un même sous-réseau, et AWS (source/dest check) jetterait le trafic.
+        encapsulation: {{ calico_encapsulation }}
+        natOutgoing: Enabled
+        nodeSelector: all()

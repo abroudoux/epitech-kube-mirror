@@ -1,0 +1,14 @@
+# Généré par Ansible. Contient la clé qui protège TOUS les secrets d'etcd : droits 0600.
+apiVersion: apiserver.config.k8s.io/v1
+kind: EncryptionConfiguration
+resources:
+  - resources:
+      - secrets
+    providers:
+      # Écriture : secretbox (clé du vault). Lecture : essaie secretbox, puis identity
+      # (secrets créés avant l'activation du chiffrement).
+      - secretbox:
+          keys:
+            - name: {{ control_plane_encryption_key_name }}
+              secret: {{ vault_etcd_secretbox_key }}
+      - identity: {}

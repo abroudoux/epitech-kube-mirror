@@ -1,0 +1,61 @@
+# Généré par Ansible (rôle control_plane). Ne pas modifier à la main.
+# Tous les choix de DECISIONS_INIT_CLUSTER.md passent par ce fichier.
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: InitConfiguration
+localAPIEndpoint:
+  advertiseAddress: {{ node_ip }}
+  bindPort: {{ kube_apiserver_port }}
+nodeRegistration:
+  name: {{ inventory_hostname }}
+  criSocket: unix:///run/containerd/containerd.sock
+  # Décision 7 : kube-1 est aussi worker, donc AUCUN taint (liste vide).
+  taints: []
+  kubeletExtraArgs:
+    - name: node-ip
+      value: "{{ node_ip }}"
+# Patchs propres à ce nœud (réservations du kubelet) : voir le rôle kubelet_config.
+patches:
+  directory: {{ kubelet_patches_dir }}
+---
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: ClusterConfiguration
+kubernetesVersion: v{{ kubernetes_version }}
+# Décision 8 : l'adresse de l'API est l'IP privée de kube-1.
+controlPlaneEndpoint: "{{ kube_apiserver_ip }}:{{ kube_apiserver_port }}"
+networking:
+  podSubnet: {{ pod_cidr }}
+  serviceSubnet: {{ service_cidr }}
+  dnsDomain: {{ cluster_domain }}
+apiServer:
+  certSANs:
+    - {{ kube_apiserver_ip }}
+{% for san in kube_apiserver_extra_sans %}
+    - {{ san }}
+{% endfor %}
+  extraArgs:
+    # Décision 11 : plage NodePort élargie pour que Traefik écoute sur 80 et 443.
+    - name: service-node-port-range
+      value: "{{ service_node_port_range }}"
+    # Décision 13 : chiffrement des secrets dans etcd.
+    - name: encryption-provider-config
+      value: {{ control_plane_encryption_config }}
+    # Décision 12 : authentification OIDC (dex) par fichier de configuration.
+    - name: authentication-config
+      value: {{ control_plane_auth_config }}
+  # L'API tourne dans un conteneur : on lui monte les dossiers des deux fichiers.
+  extraVolumes:
+    - name: encryption
+      hostPath: {{ control_plane_encryption_dir }}
+      mountPath: {{ control_plane_encryption_dir }}
+      readOnly: true
+      pathType: Directory
+    - name: authentication
+      hostPath: {{ control_plane_auth_dir }}
+      mountPath: {{ control_plane_auth_dir }}
+      readOnly: true
+      pathType: Directory
+---
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+# Même pilote de cgroups que containerd (SystemdCgroup = true).
+cgroupDriver: systemd

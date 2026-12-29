@@ -1,0 +1,50 @@
+---
+# Rôle containerd : le programme qui lance réellement les conteneurs sur chaque nœud.
+
+- name: Installer le plugin dnf de verrouillage de versions
+  ansible.builtin.dnf:
+    name: python3-dnf-plugin-versionlock
+    state: present
+
+- name: Installer containerd à la version voulue
+  ansible.builtin.dnf:
+    name: "containerd-{{ containerd_version }}"
+    state: present
+
+# Fige la version installée : "dnf update" ne la touchera plus.
+- name: Verrouiller la version de containerd
+  community.general.dnf_versionlock:
+    name: containerd
+    state: present
+
+- name: Créer le dossier de configuration
+  ansible.builtin.file:
+    path: /etc/containerd
+    state: directory
+    mode: "0755"
+
+# Le paquet ne fournit qu'une config minimale. On part de la config par défaut de CETTE
+# version (son format change entre containerd 1.7 et 2.x) et on y applique nos 2 réglages.
+- name: Lire la configuration par défaut de cette version de containerd
+  ansible.builtin.command: containerd config default
+  register: containerd_default_config
+  changed_when: false
+  check_mode: false
+
+# copy n'écrit que si le contenu diffère : le handler ne se déclenche donc que sur un
+# vrai changement, et rejouer le rôle ne redémarre pas containerd pour rien.
+- name: Écrire la configuration (défaut + SystemdCgroup + image pause)
+  ansible.builtin.copy:
+    dest: /etc/containerd/config.toml
+    mode: "0644"
+    content: >-
+      {{ containerd_default_config.stdout
+         | regex_replace('SystemdCgroup = false', 'SystemdCgroup = true')
+         | regex_replace("sandbox = '[^']*'", "sandbox = '" ~ containerd_pause_image ~ "'") }}
+  notify: Redémarrer containerd
+
+- name: Démarrer containerd et l'activer au démarrage
+  ansible.builtin.service:
+    name: containerd
+    state: started
+    enabled: true

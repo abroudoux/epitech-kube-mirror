@@ -1,0 +1,6 @@
+# Valeurs par défaut du rôle containerd.
+# Version du paquet Amazon Linux, figée par dnf versionlock : un "dnf update" ne la
+# change pas pendant qu'on teste une mise à jour de Kubernetes (décision 3).
+containerd_version: "2.2.7"
+# Image du conteneur "pause" (le bac à sable de chaque pod) : celle qu'attend kubeadm 1.36.
+containerd_pause_image: registry.k8s.io/pause:3.10.2
